@@ -118,6 +118,62 @@ RSpec.describe JsonWebToken do
     end
   end
 
+  describe "signing secret configuration" do
+    around do |example|
+      original_jwt_secret = ENV["JWT_SECRET"]
+      original_present = ENV.key?("JWT_SECRET")
+      example.run
+    ensure
+      if original_present
+        ENV["JWT_SECRET"] = original_jwt_secret
+      else
+        ENV.delete("JWT_SECRET")
+      end
+    end
+
+    it "uses JWT_SECRET when configured and rejects tokens signed with secret_key_base" do
+      ENV["JWT_SECRET"] = "custom_jwt_secret_with_at_least_32_bytes"
+      token = described_class.encode(user)
+      fallback_token = JWT.encode(
+        { sub: user.id, iat: Time.current.to_i, exp: 1.hour.from_now.to_i },
+        secret_key,
+        "HS256"
+      )
+
+      expect(described_class.decode(token)[:sub]).to eq(user.id)
+      expect(described_class.decode(fallback_token)).to be_nil
+    end
+
+    it "falls back to secret_key_base in local environments when JWT_SECRET is unset" do
+      ENV.delete("JWT_SECRET")
+      token = described_class.encode(user)
+
+      payload, = JWT.decode(token, secret_key, true, { algorithm: "HS256" })
+      expect(payload["sub"]).to eq(user.id)
+    end
+
+    it "requires JWT_SECRET in non-local environments" do
+      ENV.delete("JWT_SECRET")
+      allow(Rails.env).to receive(:local?).and_return(false)
+
+      expect { described_class.encode(user) }.to raise_error(KeyError)
+      expect { described_class.decode("header.payload.sig") }.to raise_error(KeyError)
+    end
+
+    it "rejects empty or short signing secrets (< 32 bytes)" do
+      [ "", "too-short-secret" ].each do |weak_secret|
+        ENV["JWT_SECRET"] = weak_secret
+
+        expect { described_class.encode(user) }.to raise_error(ArgumentError, /32 bytes/)
+        expect { described_class.decode("header.payload.sig") }.to raise_error(ArgumentError, /32 bytes/)
+      end
+
+      ENV.delete("JWT_SECRET")
+      allow(Rails.application).to receive(:secret_key_base).and_return("short-fallback")
+      expect { described_class.encode(user) }.to raise_error(ArgumentError, /32 bytes/)
+    end
+  end
+
   def sign_raw_token(payload, key)
     header_segment = Base64.urlsafe_encode64({ alg: "HS256" }.to_json, padding: false)
     payload_segment = Base64.urlsafe_encode64(payload.to_json, padding: false)
