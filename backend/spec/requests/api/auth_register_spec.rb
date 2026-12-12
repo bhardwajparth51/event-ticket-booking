@@ -110,5 +110,27 @@ RSpec.describe "POST /api/auth/register", type: :request do
         expect(response.parsed_body["errors"]).to be_present
       end
     end
+
+    it "rejects non-string credential types (integers, booleans, and nested objects) with 422" do
+      [
+        [ valid_payload.merge(email: 123), "Email must be a string" ],
+        [ valid_payload.merge(email: true), "Email must be a string" ],
+        [ valid_payload.merge(email: { value: "user@example.com" }), "Email must be a string" ],
+        [ valid_payload.merge(password: 123, password_confirmation: 123), "Password must be a string" ],
+        [ valid_payload.merge(password: true, password_confirmation: true), "Password must be a string" ],
+        [ valid_payload.merge(password: { value: "password123" }), "Password must be a string" ],
+        [ valid_payload.merge(password_confirmation: 123), "Password confirmation must be a string" ],
+        [ valid_payload.merge(password_confirmation: false), "Password confirmation must be a string" ],
+        [ valid_payload.merge(password_confirmation: { value: "password123" }), "Password confirmation must be a string" ]
+      ].each do |malformed_payload, expected_message|
+        expect {
+          post "/api/auth/register", params: malformed_payload, as: :json
+        }.not_to change(User, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.media_type).to eq("application/json")
+        expect(response.parsed_body["errors"]).to include(expected_message)
+      end
+    end
   end
 end

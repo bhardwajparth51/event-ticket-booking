@@ -50,5 +50,25 @@ RSpec.describe "POST /api/auth/login", type: :request do
         expect(response.parsed_body).not_to have_key("token")
       end
     end
+
+    it "returns the same generic 401 error for non-string credential types" do
+      expected_error = { "error" => "Invalid email or password" }
+
+      [
+        { email: 123, password: "password123" },
+        { email: true, password: "password123" },
+        { email: { value: "user@example.com" }, password: "password123" },
+        { email: "user@example.com", password: 123 },
+        { email: "user@example.com", password: true },
+        { email: "user@example.com", password: { value: "password123" } }
+      ].each do |malformed_payload|
+        post "/api/auth/login", params: malformed_payload, as: :json
+
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.media_type).to eq("application/json")
+        expect(response.parsed_body).to eq(expected_error)
+        expect(response.parsed_body).not_to have_key("token")
+      end
+    end
   end
 end
