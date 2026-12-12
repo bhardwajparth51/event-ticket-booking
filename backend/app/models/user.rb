@@ -14,4 +14,5 @@ class User < ApplicationRecord
 
   # Require at least 8 characters; has_secure_password enforces BCrypt's 72-byte ceiling.
   validates :password, length: { minimum: MIN_PASSWORD_LENGTH }, allow_nil: true
+  validates :password_confirmation, presence: true, unless: -> { password.nil? }
 end
