@@ -9,7 +9,7 @@ Rails.application.routes.draw do
     post "auth/register", to: "auth#register"
     post "auth/login", to: "auth#login"
 
-    resources :events, only: %i[index create update] do
+    resources :events, only: %i[index create update destroy] do
       post "add-seats", on: :member, to: "events#add_seats"
     end
 

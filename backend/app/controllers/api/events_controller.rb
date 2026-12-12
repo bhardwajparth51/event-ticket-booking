@@ -6,8 +6,8 @@ module Api
     EVENT_FIELDS = (STRING_FIELDS + %i[date_time ticket_price seats_available]).freeze
     DECIMAL_PATTERN = /\A-?\d+(?:\.\d{1,2})?\z/
 
-    before_action :require_admin!, only: %i[create update add_seats]
-    before_action :set_event, only: %i[update add_seats]
+    before_action :require_admin!, only: %i[create update destroy add_seats]
+    before_action :set_event, only: %i[update destroy add_seats]
 
     def index
       events = Event.upcoming.map { |event| event_response(event) }
@@ -65,6 +65,11 @@ module Api
       end
 
       render json: { event: event_response(@event) }, status: :ok
+    end
+
+    def destroy
+      @event.destroy!
+      head :no_content
     end
 
     private
