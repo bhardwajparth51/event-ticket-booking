@@ -154,6 +154,74 @@ Invalid credentials (`401 Unauthorized` — identical response for unknown email
 bin/rails runner 'User.find_by!(email: "admin@example.com").admin!'
 ```
 
+## Event Management API
+
+- **Event fields:** `id`, `event_code` (normalized uppercase, case-insensitively unique in PostgreSQL), `name`, `venue`, `category`, `date_time` (ISO 8601 UTC), `ticket_price` (`numeric(10,2)`, serialized as a 2-decimal string), and `seats_available` (non-negative integer).
+
+### List Upcoming Events (Public)
+
+```http
+GET /api/events
+```
+
+Returns `200 OK` with upcoming events (`date_time > Time.current`) ordered ascending by `date_time`:
+
+```json
+{
+  "events": [
+    {
+      "id": 1,
+      "event_code": "TECHCONF2027",
+      "name": "Technology Conference",
+      "venue": "Delhi Convention Centre",
+      "category": "Technology",
+      "date_time": "2027-05-15T04:30:00Z",
+      "ticket_price": "1500.00",
+      "seats_available": 200
+    }
+  ]
+}
+```
+
+### Create Event (Admin Only)
+
+```http
+POST /api/events
+Authorization: Bearer <admin-jwt>
+Content-Type: application/json
+```
+
+Returns `201 Created` with `{ "event": { ... } }`, or `422 Unprocessable Content` with `{ "errors": [ "..." ] }` on invalid types, missing fields, duplicate `event_code`, negative values, or invalid ISO 8601 `date_time`.
+
+### Update Event (Admin Only)
+
+```http
+PUT /api/events/:id
+Authorization: Bearer <admin-jwt>
+Content-Type: application/json
+```
+
+Partially updates permitted event attributes (`event_code`, `name`, `venue`, `category`, `date_time`, `ticket_price`, `seats_available`) and returns `200 OK` with `{ "event": { ... } }`, `404 Not Found` with `{ "error": "Event not found" }`, or `422 Unprocessable Content` with `{ "errors": [ "..." ] }`.
+
+### Add Seats (Admin Only)
+
+```http
+POST /api/events/:id/add-seats
+Authorization: Bearer <admin-jwt>
+Content-Type: application/json
+```
+
+Accepts `{ "seats": 50 }` (integer `> 0`), increments `seats_available` under a PostgreSQL row lock (`with_lock`) with overflow protection, and returns `200 OK` with `{ "event": { ... } }`, `404 Not Found`, or `422 Unprocessable Content`.
+
+### Delete Event (Admin Only)
+
+```http
+DELETE /api/events/:id
+Authorization: Bearer <admin-jwt>
+```
+
+Deletes the event and returns `204 No Content`, or `404 Not Found` when missing. *(Future Phase 4 booking foreign keys may restrict deleting events that have bookings.)*
+
 ## Testing, Linting & Security Checks
 
 - **Full RSpec suite** (model, request, and concern specs):
