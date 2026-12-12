@@ -8,6 +8,11 @@ module Api
 
     before_action :require_admin!, only: %i[create]
 
+    def index
+      events = Event.upcoming.map { |event| event_response(event) }
+      render json: { events: events }, status: :ok
+    end
+
     def create
       type_errors = event_input_errors
       return render json: { errors: type_errors }, status: :unprocessable_content if type_errors.any?

@@ -14,4 +14,6 @@ class Event < ApplicationRecord
               greater_than_or_equal_to: 0,
               less_than_or_equal_to: MAX_SEATS
             }
+
+  scope :upcoming, -> { where("date_time > ?", Time.current).order(date_time: :asc, id: :asc) }
 end
