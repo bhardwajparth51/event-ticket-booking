@@ -388,7 +388,7 @@ DEPENDENCIES
   bundler-audit
   debug
   factory_bot_rails
-  jwt
+  jwt (~> 3.4)
   kamal
   pg (~> 1.1)
   puma (>= 5.0)
