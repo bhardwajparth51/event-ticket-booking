@@ -8,6 +8,9 @@ module Api
       else
         render json: { errors: user.errors.full_messages }, status: :unprocessable_content
       end
+    rescue ActiveRecord::RecordNotUnique
+      user.errors.add(:email, :taken)
+      render json: { errors: user.errors.full_messages }, status: :unprocessable_content
     end
 
     def login

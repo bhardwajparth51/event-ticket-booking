@@ -72,7 +72,7 @@ RSpec.describe "POST /api/auth/register", type: :request do
 
       expect {
         post "/api/auth/register", params: valid_payload.merge(email: "USER@EXAMPLE.COM"), as: :json
-      }.to change(User, :count).by(1)
+      }.not_to change(User, :count)
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.media_type).to eq("application/json")
