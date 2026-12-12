@@ -1,0 +1,17 @@
+class Event < ApplicationRecord
+  MAX_SEATS = 2_147_483_647
+
+  normalizes :event_code, with: ->(code) { code.strip.upcase }
+  normalizes :name, :venue, :category, with: ->(value) { value.strip }
+
+  validates :event_code, presence: true, uniqueness: { case_sensitive: false }
+  validates :name, :venue, :category, :date_time, presence: true
+  validates :ticket_price, presence: true, numericality: { greater_than_or_equal_to: 0 }
+  validates :seats_available,
+            presence: true,
+            numericality: {
+              only_integer: true,
+              greater_than_or_equal_to: 0,
+              less_than_or_equal_to: MAX_SEATS
+            }
+end

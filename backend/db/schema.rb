@@ -10,9 +10,25 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_12_090751) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_12_101122) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "events", force: :cascade do |t|
+    t.string "event_code", null: false
+    t.string "name", null: false
+    t.string "venue", null: false
+    t.string "category", null: false
+    t.datetime "date_time", null: false
+    t.decimal "ticket_price", precision: 10, scale: 2, null: false
+    t.integer "seats_available", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((event_code)::text)", name: "index_events_on_lower_event_code", unique: true
+    t.index ["date_time"], name: "index_events_on_date_time"
+    t.check_constraint "seats_available >= 0", name: "events_seats_available_non_negative"
+    t.check_constraint "ticket_price >= 0::numeric", name: "events_ticket_price_non_negative"
+  end
 
   create_table "users", force: :cascade do |t|
     t.string "email", null: false

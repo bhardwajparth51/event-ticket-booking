@@ -68,25 +68,33 @@ RSpec.describe Event, type: :model do
     end
 
     it "enforces NOT NULL and non-negative CHECK constraints in PostgreSQL" do
-      expect {
-        Event.connection.execute(
-          "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
-          "VALUES (NULL, 'Name', 'Venue', 'Cat', NOW(), 10.00, 5, NOW(), NOW())"
-        )
-      }.to raise_error(ActiveRecord::NotNullViolation)
+      [
+        "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
+        "VALUES (NULL, 'Name', 'Venue', 'Cat', NOW(), 10.00, 5, NOW(), NOW())",
+        "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
+        "VALUES ('NONAME1', NULL, 'Venue', 'Cat', NOW(), 10.00, 5, NOW(), NOW())"
+      ].each do |sql|
+        expect {
+          Event.transaction(requires_new: true) { Event.connection.execute(sql) }
+        }.to raise_error(ActiveRecord::NotNullViolation)
+      end
 
       expect {
-        Event.connection.execute(
-          "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
-          "VALUES ('NEGPRICE1', 'Name', 'Venue', 'Cat', NOW(), -1.00, 5, NOW(), NOW())"
-        )
+        Event.transaction(requires_new: true) do
+          Event.connection.execute(
+            "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
+            "VALUES ('NEGPRICE1', 'Name', 'Venue', 'Cat', NOW(), -1.00, 5, NOW(), NOW())"
+          )
+        end
       }.to raise_error(ActiveRecord::StatementInvalid, /events_ticket_price_non_negative/)
 
       expect {
-        Event.connection.execute(
-          "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
-          "VALUES ('NEGSEATS1', 'Name', 'Venue', 'Cat', NOW(), 10.00, -1, NOW(), NOW())"
-        )
+        Event.transaction(requires_new: true) do
+          Event.connection.execute(
+            "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
+            "VALUES ('NEGSEATS1', 'Name', 'Venue', 'Cat', NOW(), 10.00, -1, NOW(), NOW())"
+          )
+        end
       }.to raise_error(ActiveRecord::StatementInvalid, /events_seats_available_non_negative/)
     end
   end
