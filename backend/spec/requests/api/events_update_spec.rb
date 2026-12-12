@@ -59,11 +59,27 @@ RSpec.describe "PUT /api/events/:id", type: :request do
       expect(event.ticket_price).to eq(BigDecimal("1250.50"))
     end
 
-    it "ignores protected database-managed fields like id and created_at" do
+    it "accepts the maximum decimal(10, 2) ticket_price boundary" do
+      put "/api/events/#{event.id}",
+          params: { ticket_price: "99999999.99" },
+          headers: admin_headers,
+          as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("event", "ticket_price")).to eq("99999999.99")
+      expect(event.reload.ticket_price).to eq(BigDecimal("99999999.99"))
+    end
+
+    it "ignores protected database-managed fields like id, created_at, and updated_at" do
       original_created_at = event.created_at
 
       put "/api/events/#{event.id}",
-          params: { id: 999_999, created_at: "2000-01-01T00:00:00Z", name: "Safe Name" },
+          params: {
+            id: 999_999,
+            created_at: "2000-01-01T00:00:00Z",
+            updated_at: "2000-01-01T00:00:00Z",
+            name: "Safe Name"
+          },
           headers: admin_headers,
           as: :json
 
@@ -71,6 +87,7 @@ RSpec.describe "PUT /api/events/:id", type: :request do
       expect(response.parsed_body.dig("event", "id")).to eq(event.id)
       expect(event.reload.name).to eq("Safe Name")
       expect(event.created_at.to_i).to eq(original_created_at.to_i)
+      expect(event.updated_at).to be > Time.utc(2020, 1, 1)
     end
   end
 
@@ -90,9 +107,18 @@ RSpec.describe "PUT /api/events/:id", type: :request do
     end
 
     it "rejects invalid partial updates without mutating the record" do
+      original_date_time = event.date_time
+
       [
         { name: "Changed Name", ticket_price: "-5.00" },
-        { name: "Changed Name", ticket_price: "100000000.00" }
+        { name: "Changed Name", ticket_price: "100000000.00" },
+        { name: "Changed Name", ticket_price: "abc" },
+        { name: "Changed Name", ticket_price: true },
+        { name: "Changed Name", ticket_price: { amount: "10.00" } },
+        { name: "Changed Name", date_time: "not-a-date" },
+        { name: "Changed Name", date_time: 12345 },
+        { name: "Changed Name", seats_available: "50" },
+        { name: "Changed Name", seats_available: 12.5 }
       ].each do |invalid_payload|
         put "/api/events/#{event.id}",
             params: invalid_payload,
@@ -103,6 +129,8 @@ RSpec.describe "PUT /api/events/:id", type: :request do
         expect(response.parsed_body["errors"]).to be_present
         expect(event.reload.name).to eq("Original Name")
         expect(event.ticket_price).to eq(BigDecimal("1000.00"))
+        expect(event.seats_available).to eq(100)
+        expect(event.date_time.to_i).to eq(original_date_time.to_i)
       end
     end
 
