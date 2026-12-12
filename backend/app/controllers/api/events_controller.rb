@@ -6,7 +6,8 @@ module Api
     EVENT_FIELDS = (STRING_FIELDS + %i[date_time ticket_price seats_available]).freeze
     DECIMAL_PATTERN = /\A-?\d+(?:\.\d{1,2})?\z/
 
-    before_action :require_admin!, only: %i[create]
+    before_action :require_admin!, only: %i[create update]
+    before_action :set_event, only: %i[update]
 
     def index
       events = Event.upcoming.map { |event| event_response(event) }
@@ -29,7 +30,27 @@ module Api
       render json: { errors: event.errors.full_messages }, status: :unprocessable_content
     end
 
+    def update
+      type_errors = event_input_errors
+      return render json: { errors: type_errors }, status: :unprocessable_content if type_errors.any?
+
+      if @event.update(event_params)
+        render json: { event: event_response(@event) }, status: :ok
+      else
+        render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+      end
+    rescue ActiveRecord::RecordNotUnique
+      @event.errors.add(:event_code, :taken)
+      render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+    end
+
     private
+
+    def set_event
+      @event = Event.find(params[:id])
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: "Event not found" }, status: :not_found
+    end
 
     def event_params
       params.permit(*EVENT_FIELDS)
