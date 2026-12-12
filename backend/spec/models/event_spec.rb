@@ -47,18 +47,21 @@ RSpec.describe Event, type: :model do
       expect(duplicate.errors[:event_code]).to be_present
 
       expect {
-        Event.connection.execute(
-          "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
-          "VALUES ('techconf2027', 'Dup', 'Venue', 'Cat', NOW(), 100.00, 10, NOW(), NOW())"
-        )
+        Event.transaction(requires_new: true) do
+          Event.connection.execute(
+            "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
+            "VALUES ('techconf2027', 'Dup', 'Venue', 'Cat', NOW(), 100.00, 10, NOW(), NOW())"
+          )
+        end
       }.to raise_error(ActiveRecord::RecordNotUnique)
     end
   end
 
   describe "numeric validations and database constraints" do
     it "allows zero and positive ticket_price, and rejects negative values" do
-      expect(build(:event, ticket_price: 0)).to be_valid
-      expect(build(:event, ticket_price: -0.01)).not_to be_valid
+      expect(build(:event, ticket_price: BigDecimal("0.00"))).to be_valid
+      expect(build(:event, ticket_price: BigDecimal("1500.00"))).to be_valid
+      expect(build(:event, ticket_price: BigDecimal("-0.01"))).not_to be_valid
     end
 
     it "enforces the decimal(10, 2) maximum ticket_price boundary" do
@@ -76,12 +79,20 @@ RSpec.describe Event, type: :model do
     end
 
     it "enforces NOT NULL and non-negative CHECK constraints in PostgreSQL" do
-      [
-        "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
-        "VALUES (NULL, 'Name', 'Venue', 'Cat', NOW(), 10.00, 5, NOW(), NOW())",
-        "INSERT INTO events (event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at) " \
-        "VALUES ('NONAME1', NULL, 'Venue', 'Cat', NOW(), 10.00, 5, NOW(), NOW())"
-      ].each do |sql|
+      base_values = {
+        event_code: "'VALID1'",
+        name: "'Name'",
+        venue: "'Venue'",
+        category: "'Cat'",
+        date_time: "NOW()",
+        ticket_price: "10.00",
+        seats_available: "5"
+      }
+
+      base_values.each_key do |column|
+        values = base_values.merge(column => "NULL").values.join(", ")
+        sql = "INSERT INTO events (#{base_values.keys.join(', ')}, created_at, updated_at) VALUES (#{values}, NOW(), NOW())"
+
         expect {
           Event.transaction(requires_new: true) { Event.connection.execute(sql) }
         }.to raise_error(ActiveRecord::NotNullViolation)
