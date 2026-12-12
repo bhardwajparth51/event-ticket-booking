@@ -10,10 +10,24 @@ module Api
       end
     end
 
+    def login
+      user = User.authenticate_by(email: login_params[:email], password: login_params[:password])
+
+      if user
+        render json: { token: JsonWebToken.encode(user), user: user_response(user) }, status: :ok
+      else
+        render json: { error: "Invalid email or password" }, status: :unauthorized
+      end
+    end
+
     private
 
     def register_params
       params.permit(:email, :password, :password_confirmation)
+    end
+
+    def login_params
+      params.permit(:email, :password)
     end
 
     def user_response(user)
