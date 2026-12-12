@@ -86,3 +86,55 @@ RSpec.describe "POST /api/events/:id/add-seats", type: :request do
     end
   end
 end
+
+RSpec.describe "POST /api/events/:id/add-seats concurrency", type: :request do
+  self.use_transactional_tests = false
+
+  let!(:concurrent_admin) { create(:user, role: "admin") }
+  let!(:concurrent_event) { create(:event, seats_available: 100) }
+  let(:concurrent_headers) do
+    {
+      "Authorization" => "Bearer #{JsonWebToken.encode(concurrent_admin)}",
+      "Content-Type" => "application/json"
+    }
+  end
+
+  after do
+    Event.where(id: concurrent_event.id).delete_all
+    User.where(id: concurrent_admin.id).delete_all
+  end
+
+  it "serializes simultaneous add-seats requests across independent connections without losing increments" do
+    mutex = Mutex.new
+    barrier = ConditionVariable.new
+    ready = 0
+
+    threads = Array.new(2) do
+      Thread.new do
+        mutex.synchronize do
+          ready += 1
+          if ready < 2
+            barrier.wait(mutex)
+          else
+            barrier.broadcast
+          end
+        end
+
+        session = ActionDispatch::Integration::Session.new(Rails.application)
+        session.post(
+          "/api/events/#{concurrent_event.id}/add-seats",
+          params: { seats: 50 }.to_json,
+          headers: concurrent_headers
+        )
+        session.response.status
+      ensure
+        ActiveRecord::Base.connection_handler.clear_active_connections!
+      end
+    end
+
+    statuses = threads.map(&:value)
+
+    expect(statuses).to eq([ 200, 200 ])
+    expect(concurrent_event.reload.seats_available).to eq(200)
+  end
+end
