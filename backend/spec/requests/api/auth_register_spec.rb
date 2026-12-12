@@ -76,6 +76,7 @@ RSpec.describe "POST /api/auth/register", type: :request do
     it "rejects missing or invalid password and confirmation mismatches" do
       [
         valid_payload.except(:password, :password_confirmation),
+        valid_payload.except(:password_confirmation),
         valid_payload.merge(password: "short77", password_confirmation: "short77"),
         valid_payload.merge(password_confirmation: "different123")
       ].each do |invalid_payload|

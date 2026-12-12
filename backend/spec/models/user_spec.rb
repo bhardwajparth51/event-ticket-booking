@@ -3,7 +3,11 @@ require "rails_helper"
 RSpec.describe User, type: :model do
   describe "creation and defaults" do
     it "creates a valid user with the user role by default" do
-      user = User.create!(email: "attendee@example.com", password: "password123")
+      user = User.create!(
+        email: "attendee@example.com",
+        password: "password123",
+        password_confirmation: "password123"
+      )
 
       expect(user).to be_persisted
       expect(user.role).to eq("user")
@@ -61,6 +65,20 @@ RSpec.describe User, type: :model do
 
       expect(ascii_too_long).not_to be_valid
       expect(multibyte_too_long).not_to be_valid
+    end
+
+    it "requires password_confirmation when a password is supplied" do
+      user_without_confirmation = User.new(email: "attendee@example.com", password: "password123")
+
+      expect(user_without_confirmation).not_to be_valid
+      expect(user_without_confirmation.errors[:password_confirmation]).to be_present
+    end
+
+    it "allows non-password updates on existing users without password_confirmation" do
+      user = create(:user)
+
+      expect { user.admin! }.not_to raise_error
+      expect(user.reload).to be_admin
     end
   end
 
