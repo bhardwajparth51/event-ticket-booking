@@ -9,6 +9,8 @@ Rails.application.routes.draw do
     post "auth/register", to: "auth#register"
     post "auth/login", to: "auth#login"
 
+    resources :events, only: %i[create]
+
     namespace :v1 do
       get "health", to: "health#show"
     end
