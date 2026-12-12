@@ -19,16 +19,35 @@ RSpec.describe JsonWebToken do
         expect(payload[:exp]).to eq(24.hours.from_now.to_i)
       end
     end
+
+    it "rejects encoding for nil, non-User, unsaved, destroyed, or invalid users" do
+      unsaved_user = build(:user)
+      unsaved_with_id = build(:user, id: 999)
+      destroyed_user = create(:user).tap(&:destroy!)
+      invalid_user = create(:user).tap { |record| record.email = "not-an-email" }
+
+      [ nil, "not-a-user", unsaved_user, unsaved_with_id, destroyed_user, invalid_user ].each do |bad_user|
+        expect { described_class.encode(bad_user) }.to raise_error(ArgumentError)
+      end
+    end
   end
 
   describe ".decode rejection cases" do
-    it "rejects an expired token" do
-      token = nil
+    it "rejects an expired token including at the exact 24-hour boundary" do
+      expired_token = nil
+      boundary_token = nil
+
       travel_to 25.hours.ago do
-        token = described_class.encode(user)
+        expired_token = described_class.encode(user)
       end
 
-      expect(described_class.decode(token)).to be_nil
+      freeze_time do
+        boundary_token = described_class.encode(user)
+        travel 24.hours
+        expect(described_class.decode(boundary_token)).to be_nil
+      end
+
+      expect(described_class.decode(expired_token)).to be_nil
     end
 
     it "rejects malformed or blank tokens" do
@@ -71,25 +90,31 @@ RSpec.describe JsonWebToken do
     end
 
     it "rejects tokens with missing or invalid required claims" do
-      missing_sub = JWT.encode(
-        { iat: Time.current.to_i, exp: 1.hour.from_now.to_i },
-        secret_key,
-        "HS256"
-      )
-      missing_exp = JWT.encode(
-        { sub: user.id, iat: Time.current.to_i },
-        secret_key,
-        "HS256"
-      )
-      invalid_sub = JWT.encode(
-        { sub: "not-an-id", iat: Time.current.to_i, exp: 1.hour.from_now.to_i },
-        secret_key,
-        "HS256"
-      )
+      now = Time.current.to_i
+      future_exp = 1.hour.from_now.to_i
 
-      expect(described_class.decode(missing_sub)).to be_nil
-      expect(described_class.decode(missing_exp)).to be_nil
-      expect(described_class.decode(invalid_sub)).to be_nil
+      invalid_payloads = [
+        { iat: now, exp: future_exp },
+        { sub: user.id, exp: future_exp },
+        { sub: user.id, iat: now },
+        { sub: "not-an-id", iat: now, exp: future_exp },
+        { sub: 0, iat: now, exp: future_exp },
+        { sub: -1, iat: now, exp: future_exp },
+        { sub: 1.5, iat: now, exp: future_exp },
+        { sub: user.id, iat: 0, exp: future_exp },
+        { sub: user.id, iat: -5, exp: future_exp },
+        { sub: user.id, iat: now + 0.5, exp: future_exp },
+        { sub: user.id, iat: 1.minute.from_now.to_i, exp: future_exp },
+        { sub: user.id, iat: now, exp: 0 },
+        { sub: user.id, iat: now, exp: -10 },
+        { sub: user.id, iat: now, exp: future_exp + 0.5 },
+        { sub: user.id, iat: now, exp: "never" }
+      ]
+
+      invalid_payloads.each do |payload|
+        token = JWT.encode(payload, secret_key, "HS256")
+        expect(described_class.decode(token)).to be_nil, "Expected payload #{payload.inspect} to be rejected"
+      end
     end
   end
 end
