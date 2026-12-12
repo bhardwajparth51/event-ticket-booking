@@ -1,0 +1,77 @@
+require "rails_helper"
+
+RSpec.describe User, type: :model do
+  describe "creation and defaults" do
+    it "creates a valid user with the user role by default" do
+      user = User.create!(email: "attendee@example.com", password: "password123")
+
+      expect(user).to be_persisted
+      expect(user.role).to eq("user")
+      expect(user).to be_user
+    end
+  end
+
+  describe "email normalization and uniqueness" do
+    it "normalizes email by stripping whitespace and downcasing" do
+      user = create(:user, email: "  Alice@Example.COM  ")
+
+      expect(user.email).to eq("alice@example.com")
+    end
+
+    it "requires email to be present and reasonably formatted" do
+      expect(build(:user, email: nil)).not_to be_valid
+      expect(build(:user, email: "not-an-email")).not_to be_valid
+    end
+
+    it "enforces case-insensitive uniqueness at the model and database levels" do
+      existing = create(:user, email: "alice@example.com")
+      duplicate = build(:user, email: "ALICE@EXAMPLE.COM")
+
+      expect(duplicate).not_to be_valid
+      expect(duplicate.errors[:email]).to be_present
+
+      expect {
+        User.connection.execute(
+          "INSERT INTO users (email, password_digest, role, created_at, updated_at) " \
+          "VALUES ('ALICE@EXAMPLE.COM', #{User.connection.quote(existing.password_digest)}, 'user', NOW(), NOW())"
+        )
+      }.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+  end
+
+  describe "password security" do
+    it "hashes the password with BCrypt instead of storing plaintext" do
+      user = create(:user, password: "password123")
+
+      expect(user.password_digest).to be_present
+      expect(user.password_digest).not_to eq("password123")
+      expect(BCrypt::Password.new(user.password_digest)).to eq("password123")
+      expect(user.authenticate("password123")).to eq(user)
+      expect(user.authenticate("wrong-password")).to be_falsey
+    end
+
+    it "enforces an 8-character minimum password length" do
+      expect(build(:user, password: "short77")).not_to be_valid
+      expect(build(:user, password: "validpass")).to be_valid
+    end
+
+    it "rejects passwords exceeding BCrypt's 72-byte limit" do
+      ascii_too_long = build(:user, password: "a" * 73)
+      multibyte_too_long = build(:user, password: "é" * 37) # 74 bytes in UTF-8
+
+      expect(ascii_too_long).not_to be_valid
+      expect(multibyte_too_long).not_to be_valid
+    end
+  end
+
+  describe "roles" do
+    it "supports admin role and rejects unknown roles" do
+      admin = create(:user, role: "admin")
+      expect(admin).to be_admin
+
+      invalid_role_user = build(:user, role: "superadmin")
+      expect(invalid_role_user).not_to be_valid
+      expect(invalid_role_user.errors[:role]).to be_present
+    end
+  end
+end
