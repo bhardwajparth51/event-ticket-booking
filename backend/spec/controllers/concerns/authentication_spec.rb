@@ -13,15 +13,18 @@ RSpec.describe Authentication, type: :controller do
       end
     end
 
-    it "authenticates a valid bearer token and exposes current_user" do
+    it "authenticates a valid bearer token (case-insensitive scheme) and exposes current_user" do
       token = JsonWebToken.encode(user)
-      request.headers["Authorization"] = "Bearer #{token}"
 
-      get :index
+      [ "Bearer #{token}", "bearer #{token}" ].each do |header|
+        request.headers["Authorization"] = header
 
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq("user_id" => user.id)
-      expect(controller.current_user).to eq(user)
+        get :index
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq("user_id" => user.id)
+        expect(controller.current_user).to eq(user)
+      end
     end
 
     it "rejects requests without an Authorization header with 401" do
