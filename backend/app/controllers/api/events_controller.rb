@@ -6,8 +6,8 @@ module Api
     EVENT_FIELDS = (STRING_FIELDS + %i[date_time ticket_price seats_available]).freeze
     DECIMAL_PATTERN = /\A-?\d+(?:\.\d{1,2})?\z/
 
-    before_action :require_admin!, only: %i[create update]
-    before_action :set_event, only: %i[update]
+    before_action :require_admin!, only: %i[create update add_seats]
+    before_action :set_event, only: %i[update add_seats]
 
     def index
       events = Event.upcoming.map { |event| event_response(event) }
@@ -42,6 +42,29 @@ module Api
     rescue ActiveRecord::RecordNotUnique
       @event.errors.add(:event_code, :taken)
       render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+    end
+
+    def add_seats
+      seats = params[:seats]
+      unless seats.is_a?(Integer) && seats.positive?
+        return render json: { errors: [ "Seats must be an integer greater than 0" ] }, status: :unprocessable_content
+      end
+
+      overflow = false
+      @event.with_lock do
+        new_total = @event.seats_available + seats
+        if new_total > Event::MAX_SEATS
+          overflow = true
+        else
+          @event.update!(seats_available: new_total)
+        end
+      end
+
+      if overflow
+        return render json: { errors: [ "Seats available exceeds maximum allowed capacity" ] }, status: :unprocessable_content
+      end
+
+      render json: { event: event_response(@event) }, status: :ok
     end
 
     private

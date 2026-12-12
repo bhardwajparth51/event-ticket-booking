@@ -9,7 +9,9 @@ Rails.application.routes.draw do
     post "auth/register", to: "auth#register"
     post "auth/login", to: "auth#login"
 
-    resources :events, only: %i[index create update]
+    resources :events, only: %i[index create update] do
+      post "add-seats", on: :member, to: "events#add_seats"
+    end
 
     namespace :v1 do
       get "health", to: "health#show"
