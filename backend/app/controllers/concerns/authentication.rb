@@ -31,7 +31,7 @@ module Authentication
 
   def bearer_token
     header = request.headers["Authorization"]
-    return nil unless header.is_a?(String)
+    return nil unless header.is_a?(String) && header.valid_encoding? && header.ascii_only?
 
     scheme, token, extra = header.strip.split(/\s+/, 3)
     return nil unless scheme&.casecmp?("Bearer") && token.present? && extra.nil?

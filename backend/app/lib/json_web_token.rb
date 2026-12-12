@@ -16,7 +16,7 @@ class JsonWebToken
     end
 
     def decode(token)
-      return nil unless token.is_a?(String) && token.present?
+      return nil unless token.is_a?(String) && token.valid_encoding? && token.ascii_only? && token.present?
 
       payload, = JWT.decode(
         token,
