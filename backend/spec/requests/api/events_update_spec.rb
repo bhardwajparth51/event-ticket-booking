@@ -90,15 +90,20 @@ RSpec.describe "PUT /api/events/:id", type: :request do
     end
 
     it "rejects invalid partial updates without mutating the record" do
-      put "/api/events/#{event.id}",
-          params: { name: "Changed Name", ticket_price: "-5.00" },
-          headers: admin_headers,
-          as: :json
+      [
+        { name: "Changed Name", ticket_price: "-5.00" },
+        { name: "Changed Name", ticket_price: "100000000.00" }
+      ].each do |invalid_payload|
+        put "/api/events/#{event.id}",
+            params: invalid_payload,
+            headers: admin_headers,
+            as: :json
 
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["errors"]).to be_present
-      expect(event.reload.name).to eq("Original Name")
-      expect(event.ticket_price).to eq(BigDecimal("1000.00"))
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["errors"]).to be_present
+        expect(event.reload.name).to eq("Original Name")
+        expect(event.ticket_price).to eq(BigDecimal("1000.00"))
+      end
     end
 
     it "returns 404 when the event does not exist" do

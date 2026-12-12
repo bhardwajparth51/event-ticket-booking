@@ -61,6 +61,14 @@ RSpec.describe Event, type: :model do
       expect(build(:event, ticket_price: -0.01)).not_to be_valid
     end
 
+    it "enforces the decimal(10, 2) maximum ticket_price boundary" do
+      expect(build(:event, ticket_price: BigDecimal("99999999.99"))).to be_valid
+
+      overflow_event = build(:event, ticket_price: BigDecimal("100000000.00"))
+      expect(overflow_event).not_to be_valid
+      expect(overflow_event.errors[:ticket_price]).to be_present
+    end
+
     it "allows zero and positive integer seats_available, and rejects negative or non-integer values" do
       expect(build(:event, seats_available: 0)).to be_valid
       expect(build(:event, seats_available: -1)).not_to be_valid

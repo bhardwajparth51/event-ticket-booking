@@ -103,6 +103,7 @@ RSpec.describe "POST /api/events", type: :request do
         valid_payload.except(:name),
         valid_payload.merge(event_code: "   "),
         valid_payload.merge(ticket_price: "-10.00"),
+        valid_payload.merge(ticket_price: "100000000.00"),
         valid_payload.merge(ticket_price: "abc"),
         valid_payload.merge(ticket_price: true),
         valid_payload.merge(ticket_price: { amount: "10.00" }),
