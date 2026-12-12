@@ -1,0 +1,91 @@
+require "rails_helper"
+
+RSpec.describe "POST /api/auth/register", type: :request do
+  let(:valid_payload) do
+    {
+      email: "User@Example.com",
+      password: "password123",
+      password_confirmation: "password123"
+    }
+  end
+
+  describe "valid registration" do
+    it "creates a user with the default user role, hashes the password, and returns 201 without password fields" do
+      expect {
+        post "/api/auth/register", params: valid_payload, as: :json
+      }.to change(User, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      expect(response.media_type).to eq("application/json")
+
+      user = User.last
+      expect(user.role).to eq("user")
+      expect(user.password_digest).not_to eq("password123")
+      expect(BCrypt::Password.new(user.password_digest)).to eq("password123")
+
+      body = response.parsed_body
+      expect(body).to eq(
+        "user" => {
+          "id" => user.id,
+          "email" => "user@example.com",
+          "role" => "user"
+        }
+      )
+      expect(body["user"].keys).not_to include("password", "password_digest", "password_confirmation")
+    end
+
+    it "ignores attempts to assign an admin role during registration" do
+      expect {
+        post "/api/auth/register", params: valid_payload.merge(role: "admin"), as: :json
+      }.to change(User, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      expect(User.last.role).to eq("user")
+      expect(response.parsed_body.dig("user", "role")).to eq("user")
+    end
+  end
+
+  describe "invalid registration" do
+    it "rejects duplicate emails including case-insensitive matches" do
+      create(:user, email: "user@example.com")
+
+      expect {
+        post "/api/auth/register", params: valid_payload.merge(email: "USER@EXAMPLE.COM"), as: :json
+      }.not_to change(User, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+    end
+
+    it "rejects missing or invalid email" do
+      expect {
+        post "/api/auth/register", params: valid_payload.merge(email: "invalid-email"), as: :json
+      }.not_to change(User, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+
+      expect {
+        post "/api/auth/register", params: valid_payload.except(:email), as: :json
+      }.not_to change(User, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+    end
+
+    it "rejects missing or invalid password and confirmation mismatches" do
+      [
+        valid_payload.except(:password, :password_confirmation),
+        valid_payload.merge(password: "short77", password_confirmation: "short77"),
+        valid_payload.merge(password_confirmation: "different123")
+      ].each do |invalid_payload|
+        expect {
+          post "/api/auth/register", params: invalid_payload, as: :json
+        }.not_to change(User, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["errors"]).to be_present
+      end
+    end
+  end
+end
