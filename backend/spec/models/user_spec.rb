@@ -92,4 +92,19 @@ RSpec.describe User, type: :model do
       expect(invalid_role_user.errors[:role]).to be_present
     end
   end
+
+  describe "serialization safety" do
+    it "excludes password_digest from as_json and to_json including explicit option overrides" do
+      user = create(:user, email: "safe@example.com", password: "password123")
+
+      expect(user.as_json).not_to have_key("password_digest")
+      expect(JSON.parse(user.to_json)).not_to have_key("password_digest")
+      expect(user.as_json(only: %i[id email password_digest])).to eq(
+        "id" => user.id,
+        "email" => "safe@example.com"
+      )
+      expect(user.as_json(except: :role)).not_to include("role", "password_digest")
+      expect(user.authenticate("password123")).to eq(user)
+    end
+  end
 end
