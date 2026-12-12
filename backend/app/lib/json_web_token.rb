@@ -43,12 +43,12 @@ class JsonWebToken
 
     def secret_key
       key = if ENV.key?("JWT_SECRET")
-              ENV["JWT_SECRET"]
-            elsif Rails.env.local?
-              Rails.application.secret_key_base
-            else
-              ENV.fetch("JWT_SECRET")
-            end
+        ENV["JWT_SECRET"]
+      elsif Rails.env.local?
+        Rails.application.secret_key_base
+      else
+        ENV.fetch("JWT_SECRET")
+      end
 
       unless key.is_a?(String) && key.bytesize >= MIN_SECRET_BYTES
         raise ArgumentError, "JWT signing secret must be at least #{MIN_SECRET_BYTES} bytes"
