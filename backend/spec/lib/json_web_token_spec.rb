@@ -112,9 +112,17 @@ RSpec.describe JsonWebToken do
       ]
 
       invalid_payloads.each do |payload|
-        token = JWT.encode(payload, secret_key, "HS256")
+        token = sign_raw_token(payload, secret_key)
         expect(described_class.decode(token)).to be_nil, "Expected payload #{payload.inspect} to be rejected"
       end
     end
+  end
+
+  def sign_raw_token(payload, key)
+    header_segment = Base64.urlsafe_encode64({ alg: "HS256" }.to_json, padding: false)
+    payload_segment = Base64.urlsafe_encode64(payload.to_json, padding: false)
+    signing_input = "#{header_segment}.#{payload_segment}"
+    signature = OpenSSL::HMAC.digest(OpenSSL::Digest::SHA256.new, key, signing_input)
+    "#{signing_input}.#{Base64.urlsafe_encode64(signature, padding: false)}"
   end
 end

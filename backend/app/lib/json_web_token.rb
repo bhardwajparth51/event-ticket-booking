@@ -5,6 +5,8 @@ class JsonWebToken
 
   class << self
     def encode(user)
+      raise ArgumentError, "Cannot encode JWT for an unsaved or invalid user" unless valid_user?(user)
+
       issued_at = Time.current
       payload = {
         sub: user.id,
@@ -32,7 +34,7 @@ class JsonWebToken
       return nil unless valid_payload?(payload)
 
       payload.with_indifferent_access
-    rescue JWT::DecodeError
+    rescue JWT::TokenError
       nil
     end
 
@@ -42,11 +44,23 @@ class JsonWebToken
       Rails.application.secret_key_base
     end
 
+    def valid_user?(user)
+      user.is_a?(User) &&
+        user.persisted? &&
+        positive_integer?(user.id) &&
+        (!user.changed? || user.valid?)
+    end
+
     def valid_payload?(payload)
       payload.is_a?(Hash) &&
-        payload["sub"].is_a?(Integer) && payload["sub"].positive? &&
-        payload["iat"].is_a?(Numeric) &&
-        payload["exp"].is_a?(Numeric)
+        positive_integer?(payload["sub"]) &&
+        positive_integer?(payload["iat"]) &&
+        positive_integer?(payload["exp"]) &&
+        payload["exp"] > payload["iat"]
+    end
+
+    def positive_integer?(value)
+      value.is_a?(Integer) && value.positive?
     end
   end
 end
