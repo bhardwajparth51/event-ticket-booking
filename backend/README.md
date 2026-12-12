@@ -1,15 +1,24 @@
 # Event Ticket Booking — Backend
 
-Rails API-only backend foundation for the Event Ticket Booking System.
+Rails API-only backend for the Event Ticket Booking System. Currently implements the application foundation, health check, user model, registration, login, and reusable JWT authentication/role authorization.
 
-## Stack & Requirements
+## Technology Stack
 
-- **Ruby:** 3.3.10 (see `.ruby-version`)
+- **Ruby:** 3.3.14 (pinned in root `.ruby-version`)
 - **Rails:** 8.1.4.1 (API-only mode)
 - **Bundler:** 4.1.2
-- **Database:** PostgreSQL 16+ (`backend_development` and `backend_test`)
+- **Database:** PostgreSQL 16 (`pg` `1.7.1`)
+- **Web Server:** Puma `8.2.0`
+- **Authentication & Hashing:** `jwt` `3.4.0` (HS256), `bcrypt` `3.1.22` (`has_secure_password`)
+- **Testing:** `rspec-rails` `8.1.0` (`rspec-core` `3.13.7`), `factory_bot_rails` `6.5.1`, `shoulda-matchers` `8.0.1`
+- **Code Quality & Security:** `rubocop-rails-omakase` `1.1.0`, `brakeman` `8.1.1`, `bundler-audit` `0.9.3`
 
-## Setup
+## Prerequisites & Setup
+
+- Ruby `3.3.14` (e.g., via `rbenv` using root `.ruby-version`)
+- PostgreSQL `16+` running locally (`libpq-dev` for building `pg`)
+
+### 1. Install dependencies
 
 From `backend/`:
 
@@ -17,46 +26,24 @@ From `backend/`:
 bundle install
 ```
 
-### Environment Configuration
+### 2. Environment configuration
 
-Local development and test use PostgreSQL peer authentication by default via `config/database.yml`. Optional runtime variables consumed by Rails and Puma (`RAILS_MAX_THREADS`, `PORT`, `BACKEND_DATABASE_PASSWORD`, `RAILS_LOG_LEVEL`) are documented in `.env.example` and read directly from the shell environment.
+Local development and test use PostgreSQL peer authentication by default via `config/database.yml` (`backend_development` and `backend_test`). Optional runtime variables consumed by Rails and Puma (`RAILS_MAX_THREADS`, `PORT`, `BACKEND_DATABASE_PASSWORD`, `RAILS_LOG_LEVEL`) are documented in `.env.example` and read from the shell environment (no `dotenv` gem is used).
 
-### Database Setup
-
-Create the development and test databases:
+### 3. Database creation and migration
 
 ```bash
 bin/rails db:create
+bin/rails db:migrate
 ```
 
-## Running the Server
+### 4. Start the Rails server
 
 ```bash
 bin/rails server
 ```
 
 The API listens on `http://localhost:3000`.
-
-## Running Tests, Linter & Security Checks
-
-Run the RSpec test suite:
-
-```bash
-bundle exec rspec
-```
-
-Run RuboCop:
-
-```bash
-bundle exec rubocop
-```
-
-Run security checks:
-
-```bash
-bin/bundler-audit
-bin/brakeman --quiet --no-pager
-```
 
 ## Health Check Endpoint
 
@@ -71,3 +58,127 @@ Returns `200 OK`:
   "status": "ok"
 }
 ```
+
+## Authentication API
+
+### Register a user
+
+```http
+POST /api/auth/register
+Content-Type: application/json
+```
+
+Request body (flat JSON only):
+
+```json
+{
+  "email": "user@example.com",
+  "password": "password123",
+  "password_confirmation": "password123"
+}
+```
+
+- **Email handling:** Stripped and downcased before validation and persistence; uniqueness is enforced case-insensitively in both Active Record and PostgreSQL (`index_users_on_lower_email`).
+- **Password requirements:** Minimum `8` characters, maximum `72` bytes (BCrypt ceiling enforced by `has_secure_password`), hashed with BCrypt (`password_digest`).
+- **Role assignment:** Newly registered users always receive the `user` role. Public registration permits only `email`, `password`, and `password_confirmation`; submitting `role` is ignored.
+
+Success response (`201 Created`):
+
+```json
+{
+  "user": {
+    "id": 1,
+    "email": "user@example.com",
+    "role": "user"
+  }
+}
+```
+
+Validation failure (`422 Unprocessable Content`):
+
+```json
+{
+  "errors": [
+    "Email has already been taken"
+  ]
+}
+```
+
+### Log in
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "email": "user@example.com",
+  "password": "password123"
+}
+```
+
+Success response (`200 OK`):
+
+```json
+{
+  "token": "<jwt>",
+  "user": {
+    "id": 1,
+    "email": "user@example.com",
+    "role": "user"
+  }
+}
+```
+
+Invalid credentials (`401 Unauthorized` — identical response for unknown email, wrong password, or missing credentials):
+
+```json
+{
+  "error": "Invalid email or password"
+}
+```
+
+## JWT Authentication & Authorization
+
+- **Signing & claims:** `JsonWebToken` signs tokens with `HS256` using `Rails.application.secret_key_base` and includes `sub` (user ID), `iat` (issued-at timestamp), and `exp` (`24` hours from issuance).
+- **Bearer header:** Protected endpoints read `Authorization: Bearer <token>` (case-insensitive `Bearer` scheme) and reject missing, malformed, expired, wrong-signature, wrong-algorithm, or deleted-user tokens.
+- **Controller opt-in:** `ApplicationController` includes the `Authentication` concern without applying global callbacks. Protected controllers opt in explicitly via `before_action :authenticate_user!` and `before_action :require_admin!`, and read `current_user` (memoized per request).
+- **`401` vs `403`:** `401 Unauthorized` (`{ "error": "Unauthorized" }`) is returned when authentication fails or is missing (including when `require_admin!` is called unauthenticated). `403 Forbidden` (`{ "error": "Forbidden" }`) is returned when an authenticated user lacks the `admin` role.
+- **Provisioning admin users:** There is no public admin registration endpoint or seeded default admin password. In development, promote or create an admin through a controlled Rails console session:
+
+```bash
+bin/rails runner 'User.find_by!(email: "admin@example.com").admin!'
+```
+
+## Testing, Linting & Security Checks
+
+- **Full RSpec suite** (model, request, and concern specs):
+  ```bash
+  bundle exec rspec
+  ```
+- **Focused spec file** (example):
+  ```bash
+  bundle exec rspec spec/requests/api/auth_login_spec.rb
+  ```
+- **RuboCop** (Rails Omakase style and conventions check):
+  ```bash
+  bundle exec rubocop
+  ```
+- **Brakeman** (static security analysis for Rails vulnerabilities, failing on warnings):
+  ```bash
+  bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error
+  ```
+- **Bundler Audit** (checks `Gemfile.lock` against known gem CVEs):
+  ```bash
+  bin/bundler-audit check
+  ```
+
+## My AI Usage
+
+- **AI tools used:** Antigravity (powered by Gemini).
+- **Tasks assisted:** Phase 1/Phase 2 step-by-step TDD scaffolding, RSpec model/request/concern specs, migration and controller implementation drafts, dependency/security audits, and backend documentation.
+- **Review and testing process:** Every generated file, migration, security constraint (case-insensitive email uniqueness, BCrypt 72-byte limit, HS256 enforcement, `401`/`403` separation, and parameter allowlisting), and test was inspected, run through genuine RED → GREEN verification with `bundle exec rspec`, and checked with `bundle exec rubocop`, `bin/brakeman`, and `bin/bundler-audit`.
+- **Developer decisions and ownership:** Repository architecture, Ruby `3.3.14` security upgrade, dependency pruning (`image_processing` removal), API endpoint contracts, Git commit attribution cleanup, and step-by-step phase approvals were directed and verified by the developer. Raw unedited AI conversation exports must be saved in the root `prompts/` directory prior to final assessment submission.
