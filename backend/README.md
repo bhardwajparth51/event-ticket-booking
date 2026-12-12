@@ -1,6 +1,6 @@
 # Event Ticket Booking — Backend
 
-Rails API-only backend for the Event Ticket Booking System.
+Rails API-only backend foundation for the Event Ticket Booking System.
 
 ## Stack & Requirements
 
@@ -19,11 +19,7 @@ bundle install
 
 ### Environment Configuration
 
-Local development uses PostgreSQL peer authentication by default. If your PostgreSQL setup requires explicit connection settings or credentials, copy `.env.example` to `.env` and fill in the needed values:
-
-```bash
-cp .env.example .env
-```
+Local development and test use PostgreSQL peer authentication by default via `config/database.yml`. Optional runtime variables consumed by Rails and Puma (`RAILS_MAX_THREADS`, `PORT`, `BACKEND_DATABASE_PASSWORD`, `RAILS_LOG_LEVEL`) are documented in `.env.example` and read directly from the shell environment.
 
 ### Database Setup
 
@@ -41,7 +37,7 @@ bin/rails server
 
 The API listens on `http://localhost:3000`.
 
-## Running Tests & Linter
+## Running Tests, Linter & Security Checks
 
 Run the RSpec test suite:
 
@@ -53,6 +49,13 @@ Run RuboCop:
 
 ```bash
 bundle exec rubocop
+```
+
+Run security checks:
+
+```bash
+bin/bundler-audit
+bin/brakeman --quiet --no-pager
 ```
 
 ## Health Check Endpoint
