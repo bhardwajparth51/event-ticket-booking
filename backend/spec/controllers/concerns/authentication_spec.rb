@@ -52,6 +52,21 @@ RSpec.describe Authentication, type: :controller do
       end
     end
 
+    it "rejects Authorization headers containing invalid UTF-8 or non-ASCII bytes with 401" do
+      [
+        "Bearer a\xFF.b.c",
+        "Bearer a\xFF.b.c".b,
+        "a\xFF"
+      ].each do |header|
+        request.headers["Authorization"] = header
+
+        get :index
+
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.parsed_body).to eq("error" => "Unauthorized")
+      end
+    end
+
     it "rejects invalid, expired, and wrong-secret JWTs with 401" do
       expired_token = JWT.encode(
         { sub: user.id, iat: 25.hours.ago.to_i, exp: 1.hour.ago.to_i },

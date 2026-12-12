@@ -37,6 +37,12 @@ RSpec.describe JsonWebToken do
       expect(described_class.decode(nil)).to be_nil
     end
 
+    it "rejects tokens with invalid UTF-8 or non-ASCII encodings without raising" do
+      expect(described_class.decode("a\xFF.b.c")).to be_nil
+      expect(described_class.decode("a\xFF.b.c".b)).to be_nil
+      expect(described_class.decode("a.b.c".encode("UTF-16BE"))).to be_nil
+    end
+
     it "rejects a token signed with an incorrect secret" do
       wrong_secret = "a_different_secret_key_at_least_32_bytes_long"
       token = JWT.encode(
