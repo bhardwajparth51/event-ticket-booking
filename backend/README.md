@@ -1,24 +1,70 @@
-# README
+# Event Ticket Booking — Backend
 
-This README would normally document whatever steps are necessary to get the
-application up and running.
+Rails API-only backend for the Event Ticket Booking System.
 
-Things you may want to cover:
+## Stack & Requirements
 
-* Ruby version
+- **Ruby:** 3.3.10 (see `.ruby-version`)
+- **Rails:** 8.1.4.1 (API-only mode)
+- **Bundler:** 4.1.2
+- **Database:** PostgreSQL 16+ (`backend_development` and `backend_test`)
 
-* System dependencies
+## Setup
 
-* Configuration
+From `backend/`:
 
-* Database creation
+```bash
+bundle install
+```
 
-* Database initialization
+### Environment Configuration
 
-* How to run the test suite
+Local development uses PostgreSQL peer authentication by default. If your PostgreSQL setup requires explicit connection settings or credentials, copy `.env.example` to `.env` and fill in the needed values:
 
-* Services (job queues, cache servers, search engines, etc.)
+```bash
+cp .env.example .env
+```
 
-* Deployment instructions
+### Database Setup
 
-* ...
+Create the development and test databases:
+
+```bash
+bin/rails db:create
+```
+
+## Running the Server
+
+```bash
+bin/rails server
+```
+
+The API listens on `http://localhost:3000`.
+
+## Running Tests & Linter
+
+Run the RSpec test suite:
+
+```bash
+bundle exec rspec
+```
+
+Run RuboCop:
+
+```bash
+bundle exec rubocop
+```
+
+## Health Check Endpoint
+
+```http
+GET /api/v1/health
+```
+
+Returns `200 OK`:
+
+```json
+{
+  "status": "ok"
+}
+```
