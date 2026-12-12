@@ -28,7 +28,7 @@ bundle install
 
 ### 2. Environment configuration
 
-Local development and test use PostgreSQL peer authentication by default via `config/database.yml` (`backend_development` and `backend_test`). Optional runtime variables consumed by Rails and Puma (`RAILS_MAX_THREADS`, `PORT`, `BACKEND_DATABASE_PASSWORD`, `RAILS_LOG_LEVEL`) are documented in `.env.example` and read from the shell environment (no `dotenv` gem is used).
+Local development and test use PostgreSQL peer authentication by default via `config/database.yml` (`backend_development` and `backend_test`). Optional runtime variables consumed by Rails, Puma, and JWT authentication (`RAILS_MAX_THREADS`, `PORT`, `BACKEND_DATABASE_PASSWORD`, `RAILS_LOG_LEVEL`, `JWT_SECRET`) are documented in `.env.example` and read from the shell environment (no `dotenv` gem is used). In `development` and `test`, `JWT_SECRET` falls back to `Rails.application.secret_key_base` when unset; in `production`, `JWT_SECRET` must be exported and at least `32` bytes long.
 
 ### 3. Database creation and migration
 
@@ -79,8 +79,9 @@ Request body (flat JSON only):
 ```
 
 - **Email handling:** Stripped and downcased before validation and persistence; uniqueness is enforced case-insensitively in both Active Record and PostgreSQL (`index_users_on_lower_email`).
-- **Password requirements:** Minimum `8` characters, maximum `72` bytes (BCrypt ceiling enforced by `has_secure_password`), hashed with BCrypt (`password_digest`).
+- **Password requirements:** Minimum `8` characters, maximum `72` bytes (BCrypt ceiling enforced by `has_secure_password`), hashed with BCrypt (`password_digest`). `password_confirmation` is required whenever a password is supplied.
 - **Role assignment:** Newly registered users always receive the `user` role. Public registration permits only `email`, `password`, and `password_confirmation`; submitting `role` is ignored.
+- **Response serialization:** Controllers must serialize explicit public user fields (`id`, `email`, `role`) rather than rendering ActiveRecord `User` records directly, and `User` excludes `password_digest` from `attribute_names_for_serialization` as defense-in-depth.
 
 Success response (`201 Created`):
 
@@ -143,7 +144,7 @@ Invalid credentials (`401 Unauthorized` — identical response for unknown email
 
 ## JWT Authentication & Authorization
 
-- **Signing & claims:** `JsonWebToken` signs tokens with `HS256` using `Rails.application.secret_key_base` and includes `sub` (user ID), `iat` (issued-at timestamp), and `exp` (`24` hours from issuance).
+- **Signing & claims:** `JsonWebToken` signs tokens with `HS256` using `JWT_SECRET` (minimum `32` bytes; required in non-local environments, falling back to `Rails.application.secret_key_base` in `development`/`test` when unset). Tokens require a persisted valid `User` and enforce positive integer `sub`, `iat`, and `exp` (`24` hours from issuance, with `exp > iat`).
 - **Bearer header:** Protected endpoints read `Authorization: Bearer <token>` (case-insensitive `Bearer` scheme) and reject missing, malformed, expired, wrong-signature, wrong-algorithm, or deleted-user tokens.
 - **Controller opt-in:** `ApplicationController` includes the `Authentication` concern without applying global callbacks. Protected controllers opt in explicitly via `before_action :authenticate_user!` and `before_action :require_admin!`, and read `current_user` (memoized per request).
 - **`401` vs `403`:** `401 Unauthorized` (`{ "error": "Unauthorized" }`) is returned when authentication fails or is missing (including when `require_admin!` is called unauthenticated). `403 Forbidden` (`{ "error": "Forbidden" }`) is returned when an authenticated user lacks the `admin` role.
