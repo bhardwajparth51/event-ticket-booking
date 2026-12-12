@@ -23,13 +23,14 @@ RSpec.describe User, type: :model do
     end
 
     it "requires email to be present and reasonably formatted" do
-      expect(build(:user, email: nil)).not_to be_valid
-      expect(build(:user, email: "not-an-email")).not_to be_valid
+      [ nil, "", "   ", "not-an-email", "@example.com", "user@", "user name@example.com" ].each do |invalid_email|
+        expect(build(:user, email: invalid_email)).not_to be_valid
+      end
     end
 
     it "enforces case-insensitive uniqueness at the model and database levels" do
       existing = create(:user, email: "alice@example.com")
-      duplicate = build(:user, email: "ALICE@EXAMPLE.COM")
+      duplicate = build(:user, email: "  ALICE@EXAMPLE.COM  ")
 
       expect(duplicate).not_to be_valid
       expect(duplicate.errors[:email]).to be_present
@@ -55,14 +56,18 @@ RSpec.describe User, type: :model do
     end
 
     it "enforces an 8-character minimum password length" do
-      expect(build(:user, password: "short77")).not_to be_valid
-      expect(build(:user, password: "validpass")).to be_valid
+      expect(build(:user, password: "a" * 7)).not_to be_valid
+      expect(build(:user, password: "a" * 8)).to be_valid
     end
 
-    it "rejects passwords exceeding BCrypt's 72-byte limit" do
+    it "enforces BCrypt's 72-byte limit at the exact byte boundary" do
+      ascii_at_limit = build(:user, password: "a" * 72)
+      multibyte_at_limit = build(:user, password: "é" * 36) # 72 bytes in UTF-8
       ascii_too_long = build(:user, password: "a" * 73)
       multibyte_too_long = build(:user, password: "é" * 37) # 74 bytes in UTF-8
 
+      expect(ascii_at_limit).to be_valid
+      expect(multibyte_at_limit).to be_valid
       expect(ascii_too_long).not_to be_valid
       expect(multibyte_too_long).not_to be_valid
     end
@@ -90,6 +95,35 @@ RSpec.describe User, type: :model do
       invalid_role_user = build(:user, role: "superadmin")
       expect(invalid_role_user).not_to be_valid
       expect(invalid_role_user.errors[:role]).to be_present
+    end
+  end
+
+  describe "database constraints" do
+    it "enforces the role check constraint at the database level" do
+      digest = User.connection.quote("$2a$04$invalidcheckconstraintdigest")
+
+      expect {
+        User.transaction(requires_new: true) do
+          User.connection.execute(
+            "INSERT INTO users (email, password_digest, role, created_at, updated_at) " \
+            "VALUES ('badrole@example.com', #{digest}, 'superadmin', NOW(), NOW())"
+          )
+        end
+      }.to raise_error(ActiveRecord::StatementInvalid, /users_role_check/)
+    end
+
+    it "enforces NOT NULL constraints on email, password_digest, and role" do
+      digest = User.connection.quote("$2a$04$notnullconstraintdigest")
+
+      [
+        "INSERT INTO users (email, password_digest, role, created_at, updated_at) VALUES (NULL, #{digest}, 'user', NOW(), NOW())",
+        "INSERT INTO users (email, password_digest, role, created_at, updated_at) VALUES ('a@example.com', NULL, 'user', NOW(), NOW())",
+        "INSERT INTO users (email, password_digest, role, created_at, updated_at) VALUES ('b@example.com', #{digest}, NULL, NOW(), NOW())"
+      ].each do |sql|
+        expect {
+          User.transaction(requires_new: true) { User.connection.execute(sql) }
+        }.to raise_error(ActiveRecord::NotNullViolation)
+      end
     end
   end
 
