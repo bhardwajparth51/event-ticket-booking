@@ -57,6 +57,28 @@ RSpec.describe "POST /api/auth/register", type: :request do
       expect(response.parsed_body["errors"]).to be_present
     end
 
+    it "handles concurrent duplicate registration with 422 when the database unique index rejects the insert" do
+      allow(User).to receive(:new).and_wrap_original do |original_new, *args|
+        user = original_new.call(*args)
+        allow(user).to receive(:_create_record).and_wrap_original do |original_create, *create_args|
+          User.connection.execute(
+            "INSERT INTO users (email, password_digest, role, created_at, updated_at) " \
+            "VALUES ('user@example.com', #{User.connection.quote(user.password_digest)}, 'user', NOW(), NOW())"
+          )
+          original_create.call(*create_args)
+        end
+        user
+      end
+
+      expect {
+        post "/api/auth/register", params: valid_payload.merge(email: "USER@EXAMPLE.COM"), as: :json
+      }.to change(User, :count).by(1)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.media_type).to eq("application/json")
+      expect(response.parsed_body).to eq("errors" => [ "Email has already been taken" ])
+    end
+
     it "rejects missing or invalid email" do
       expect {
         post "/api/auth/register", params: valid_payload.merge(email: "invalid-email"), as: :json
