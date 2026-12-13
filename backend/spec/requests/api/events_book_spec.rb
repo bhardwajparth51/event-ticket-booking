@@ -68,6 +68,41 @@ RSpec.describe "POST /api/events/:id/book", type: :request do
         expect(response.parsed_body["booking"].keys).not_to include("user_id", "password_digest")
       end
     end
+
+    it "persists exact BigDecimal total_price for maximum ticket price and maximum seat count" do
+      max_event = create(
+        :event,
+        ticket_price: Event::MAX_TICKET_PRICE,
+        seats_available: Event::MAX_SEATS
+      )
+
+      expect {
+        post "/api/events/#{max_event.id}/book",
+             params: { tickets: Event::MAX_SEATS + 1 },
+             headers: user_headers,
+             as: :json
+      }.not_to change(Booking, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(max_event.reload.seats_available).to eq(Event::MAX_SEATS)
+
+      expect {
+        post "/api/events/#{max_event.id}/book",
+             params: { tickets: Event::MAX_SEATS },
+             headers: user_headers,
+             as: :json
+      }.to change(Booking, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body["booking"]).to include(
+        "tickets" => Event::MAX_SEATS,
+        "ticket_price" => "99999999.99",
+        "total_price" => "214748364678525163.53",
+        "status" => "confirmed"
+      )
+      expect(Booking.last.total_price).to eq(BigDecimal("214748364678525163.53"))
+      expect(max_event.reload.seats_available).to eq(0)
+    end
   end
 
   describe "invalid bookings" do

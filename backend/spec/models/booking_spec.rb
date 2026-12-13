@@ -36,6 +36,19 @@ RSpec.describe Booking, type: :model do
       expect(cancelled_booking).to be_cancelled
       expect(cancelled_booking.total_price).to eq(BigDecimal("1999999999800.00"))
 
+      max_total = BigDecimal("214748364678525163.53")
+      max_booking = create(
+        :booking,
+        user: user,
+        event: event,
+        tickets: Event::MAX_SEATS,
+        ticket_price: Event::MAX_TICKET_PRICE,
+        total_price: max_total,
+        status: "confirmed"
+      )
+      expect(max_booking).to be_persisted
+      expect(max_booking.reload.total_price).to eq(max_total)
+
       event.update!(ticket_price: BigDecimal("2500.00"))
       expect(confirmed_booking.reload.ticket_price).to eq(BigDecimal("1500.50"))
       expect(confirmed_booking.total_price).to eq(BigDecimal("3001.00"))
@@ -68,7 +81,8 @@ RSpec.describe Booking, type: :model do
       expect(build(:booking, ticket_price: BigDecimal("-0.01"))).not_to be_valid
       expect(build(:booking, total_price: BigDecimal("-0.01"))).not_to be_valid
       expect(build(:booking, ticket_price: BigDecimal("100000000.00"))).not_to be_valid
-      expect(build(:booking, total_price: BigDecimal("10000000000000.00"))).not_to be_valid
+      expect(build(:booking, total_price: BigDecimal("214748364678525163.53"))).to be_valid
+      expect(build(:booking, total_price: BigDecimal("214748364678525163.54"))).not_to be_valid
     end
 
     it "accepts only confirmed and cancelled statuses" do
