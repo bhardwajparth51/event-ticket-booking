@@ -8,13 +8,7 @@ module Api
     end
 
     def create
-      tickets = params[:tickets]
-      unless tickets.is_a?(Integer) && tickets.positive?
-        return render json: { errors: [ "Tickets must be an integer greater than or equal to 1" ] },
-                      status: :unprocessable_content
-      end
-
-      result = BookEvent.call(user: current_user, event_id: params[:id], tickets: tickets)
+      result = BookEvent.call(user: current_user, event_id: params[:id], tickets: params[:tickets])
       render_booking_result(result)
     end
 

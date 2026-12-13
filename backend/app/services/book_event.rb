@@ -12,6 +12,14 @@ class BookEvent
   end
 
   def call
+    unless @tickets.is_a?(Integer) && @tickets.positive?
+      return Result.new(
+        booking: nil,
+        errors: [ "Tickets must be an integer greater than or equal to 1" ],
+        status: :unprocessable_content
+      )
+    end
+
     result = nil
 
     Event.transaction do
