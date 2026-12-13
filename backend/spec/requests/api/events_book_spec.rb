@@ -1,0 +1,148 @@
+require "rails_helper"
+
+RSpec.describe "POST /api/events/:id/book", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
+  let(:user) { create(:user, role: "user") }
+  let(:other_user) { create(:user, role: "user") }
+  let(:user_headers) { { "Authorization" => "Bearer #{JsonWebToken.encode(user)}" } }
+  let!(:event) do
+    create(
+      :event,
+      name: "Technology Conference",
+      date_time: 1.week.from_now,
+      ticket_price: BigDecimal("1500.50"),
+      seats_available: 10
+    )
+  end
+
+  describe "authentication" do
+    it "returns 401 when unauthenticated and does not mutate seats or bookings" do
+      expect {
+        post "/api/events/#{event.id}/book", params: { tickets: 2 }, as: :json
+      }.not_to change(Booking, :count)
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body).to eq("error" => "Unauthorized")
+      expect(event.reload.seats_available).to eq(10)
+    end
+  end
+
+  describe "successful booking" do
+    it "creates a confirmed booking with price snapshot, deducts seats, and returns 201" do
+      freeze_time do
+        create(:booking, user: other_user, event: event, tickets: 1)
+
+        expect {
+          post "/api/events/#{event.id}/book",
+               params: { tickets: 2 },
+               headers: user_headers,
+               as: :json
+        }.to change(Booking, :count).by(1)
+
+        expect(response).to have_http_status(:created)
+        expect(response.media_type).to eq("application/json")
+
+        booking = user.bookings.last
+        expect(booking.user).to eq(user)
+        expect(booking.event).to eq(event)
+        expect(booking.tickets).to eq(2)
+        expect(booking.ticket_price).to eq(BigDecimal("1500.50"))
+        expect(booking.total_price).to eq(BigDecimal("3001.00"))
+        expect(booking.status).to eq("confirmed")
+        expect(booking.booked_at.to_i).to eq(Time.current.to_i)
+        expect(event.reload.seats_available).to eq(8)
+
+        expect(response.parsed_body).to eq(
+          "booking" => {
+            "id" => booking.id,
+            "event_id" => event.id,
+            "event_name" => "Technology Conference",
+            "tickets" => 2,
+            "ticket_price" => "1500.50",
+            "total_price" => "3001.00",
+            "booked_at" => Time.current.utc.iso8601,
+            "status" => "confirmed"
+          }
+        )
+        expect(response.parsed_body["booking"].keys).not_to include("user_id", "password_digest")
+      end
+    end
+  end
+
+  describe "invalid bookings" do
+    it "rejects missing, null, zero, negative, fractional, string, boolean, array, and object tickets" do
+      [
+        {},
+        { tickets: nil },
+        { tickets: 0 },
+        { tickets: -2 },
+        { tickets: 1.5 },
+        { tickets: "2" },
+        { tickets: true },
+        { tickets: false },
+        { tickets: [ 2 ] },
+        { tickets: { count: 2 } }
+      ].each do |invalid_payload|
+        expect {
+          post "/api/events/#{event.id}/book",
+               params: invalid_payload,
+               headers: user_headers,
+               as: :json
+        }.not_to change(Booking, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["errors"]).to be_present
+        expect(event.reload.seats_available).to eq(10)
+      end
+    end
+
+    it "rejects bookings exceeding available seats and sold-out events" do
+      expect {
+        post "/api/events/#{event.id}/book", params: { tickets: 11 }, headers: user_headers, as: :json
+      }.not_to change(Booking, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+      expect(event.reload.seats_available).to eq(10)
+
+      sold_out = create(:event, seats_available: 0)
+      expect {
+        post "/api/events/#{sold_out.id}/book", params: { tickets: 1 }, headers: user_headers, as: :json
+      }.not_to change(Booking, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+      expect(sold_out.reload.seats_available).to eq(0)
+    end
+
+    it "rejects bookings for past events and events starting at Time.current" do
+      freeze_time do
+        past_event = create(:event, date_time: 1.second.ago, seats_available: 5)
+        current_event = create(:event, date_time: Time.current, seats_available: 5)
+
+        [ past_event, current_event ].each do |unbookable_event|
+          expect {
+            post "/api/events/#{unbookable_event.id}/book",
+                 params: { tickets: 1 },
+                 headers: user_headers,
+                 as: :json
+          }.not_to change(Booking, :count)
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.parsed_body["errors"]).to be_present
+          expect(unbookable_event.reload.seats_available).to eq(5)
+        end
+      end
+    end
+
+    it "returns 404 when the event does not exist" do
+      expect {
+        post "/api/events/999999/book", params: { tickets: 1 }, headers: user_headers, as: :json
+      }.not_to change(Booking, :count)
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to eq("error" => "Event not found")
+    end
+  end
+end
