@@ -1,6 +1,6 @@
 # Event Ticket Booking — Backend
 
-Rails API-only backend for the Event Ticket Booking System. Currently implements the application foundation, health check, user model, registration, login, and reusable JWT authentication/role authorization.
+Rails API-only backend for the Event Ticket Booking System, providing JWT authentication, role-based authorization, event management and search, transaction-safe ticket booking, booking history, and booking cancellation.
 
 ## Technology Stack
 
@@ -389,6 +389,6 @@ Returns `401 Unauthorized` when unauthenticated, `404 Not Found` when nonexisten
 ## My AI Usage
 
 - **AI tools used:** Antigravity (powered by Gemini).
-- **Tasks assisted:** Phase 1/Phase 2 step-by-step TDD scaffolding, RSpec model/request/concern specs, migration and controller implementation drafts, dependency/security audits, and backend documentation.
-- **Review and testing process:** Every generated file, migration, security constraint (case-insensitive email uniqueness, BCrypt 72-byte limit, HS256 enforcement, `401`/`403` separation, and parameter allowlisting), and test was inspected, run through genuine RED → GREEN verification with `bundle exec rspec`, and checked with `bundle exec rubocop`, `bin/brakeman`, and `bin/bundler-audit`.
+- **Tasks assisted:** Phases 1–4B step-by-step TDD scaffolding, RSpec model/request/concern/concurrency specs, migrations, PostgreSQL row-locking workflows (`BookEvent`, `CancelBooking`), dependency/security audits, and backend documentation.
+- **Review and testing process:** Every generated file, migration, security constraint (case-insensitive email uniqueness, BCrypt 72-byte limit, HS256 enforcement, `401`/`403`/`404` boundaries, parameter allowlisting, PostgreSQL row locks, check constraints, and restrict foreign keys), and test was inspected, run through genuine RED → GREEN verification with `bundle exec rspec`, and checked with `bundle exec rubocop`, `bin/brakeman`, and `bin/bundler-audit`.
 - **Developer decisions and ownership:** Repository architecture, Ruby `3.3.14` security upgrade, dependency pruning (`image_processing` removal), API endpoint contracts, Git commit attribution cleanup, and step-by-step phase approvals were directed and verified by the developer. Raw unedited AI conversation exports must be saved in the root `prompts/` directory prior to final assessment submission.
