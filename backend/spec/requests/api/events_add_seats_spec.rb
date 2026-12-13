@@ -137,4 +137,66 @@ RSpec.describe "POST /api/events/:id/add-seats concurrency", type: :request do
     expect(statuses).to eq([ 200, 200 ])
     expect(concurrent_event.reload.seats_available).to eq(200)
   end
+
+  it "returns 404 instead of crashing when a concurrent delete removes the event before lock acquisition" do
+    db_name = ActiveRecord::Base.connection.current_database
+    delete_locked = Queue.new
+    release_delete = Queue.new
+
+    allow_any_instance_of(Event).to receive(:destroy).and_wrap_original do |original_destroy|
+      destroyed = original_destroy.call
+      delete_locked.push(:locked)
+      release_delete.pop
+      destroyed
+    end
+
+    delete_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.delete(
+        "/api/events/#{concurrent_event.id}",
+        headers: { "Authorization" => concurrent_headers["Authorization"] }
+      )
+      session.response.status
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    expect(delete_locked.pop).to eq(:locked)
+
+    add_seats_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.post(
+        "/api/events/#{concurrent_event.id}/add-seats",
+        params: { seats: 50 }.to_json,
+        headers: concurrent_headers
+      )
+      [ session.response.status, session.response.media_type, session.response.body ]
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    loop do
+      waiting_count = ActiveRecord::Base.connection.select_value(<<~SQL).to_i
+        SELECT COUNT(*)
+        FROM pg_stat_activity
+        WHERE datname = #{ActiveRecord::Base.connection.quote(db_name)}
+          AND pid <> pg_backend_pid()
+          AND state = 'active'
+          AND wait_event_type = 'Lock'
+      SQL
+      break if waiting_count.positive?
+      raise "Timed out waiting for PostgreSQL lock contention" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      Thread.pass
+    end
+
+    release_delete.push(:go)
+
+    expect(delete_thread.value).to eq(204)
+    add_seats_status, add_seats_media_type, add_seats_raw_body = add_seats_thread.value
+    expect(add_seats_status).to eq(404)
+    expect(add_seats_media_type).to eq("application/json")
+    expect(JSON.parse(add_seats_raw_body)).to eq("error" => "Event not found")
+  end
 end
