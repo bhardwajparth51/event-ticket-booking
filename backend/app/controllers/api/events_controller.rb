@@ -79,8 +79,11 @@ module Api
     end
 
     def destroy
-      @event.destroy!
-      head :no_content
+      if @event.destroy
+        head :no_content
+      else
+        render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+      end
     end
 
     private
