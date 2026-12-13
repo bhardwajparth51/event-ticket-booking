@@ -162,3 +162,60 @@ RSpec.describe "POST /api/bookings/:id/cancel", type: :request do
     end
   end
 end
+
+RSpec.describe "POST /api/bookings/:id/cancel concurrency", type: :request do
+  self.use_transactional_tests = false
+
+  let!(:concurrent_user) { create(:user) }
+  let!(:concurrent_event) { create(:event, seats_available: 10) }
+  let!(:concurrent_booking) do
+    create(:booking, user: concurrent_user, event: concurrent_event, tickets: 1, status: "confirmed")
+  end
+  let(:concurrent_headers) do
+    { "Authorization" => "Bearer #{JsonWebToken.encode(concurrent_user)}" }
+  end
+
+  after do
+    Booking.where(id: concurrent_booking.id).delete_all
+    Event.where(id: concurrent_event.id).delete_all
+    User.where(id: concurrent_user.id).delete_all
+  end
+
+  it "restores seats exactly once when two requests concurrently cancel the same booking" do
+    mutex = Mutex.new
+    barrier = ConditionVariable.new
+    ready = 0
+
+    threads = Array.new(2) do
+      Thread.new do
+        mutex.synchronize do
+          ready += 1
+          if ready < 2
+            barrier.wait(mutex)
+          else
+            barrier.broadcast
+          end
+        end
+
+        session = ActionDispatch::Integration::Session.new(Rails.application)
+        session.post(
+          "/api/bookings/#{concurrent_booking.id}/cancel",
+          headers: concurrent_headers
+        )
+        [ session.response.status, JSON.parse(session.response.body) ]
+      ensure
+        ActiveRecord::Base.connection_handler.clear_active_connections!
+      end
+    end
+
+    results = threads.map(&:value)
+    statuses = results.map(&:first).sort
+    failed_bodies = results.select { |status, _| status == 422 }.map(&:last)
+
+    expect(statuses).to eq([ 200, 422 ])
+    expect(failed_bodies).to eq([ { "errors" => [ "Booking is already cancelled" ] } ])
+    expect(concurrent_booking.reload.status).to eq("cancelled")
+    expect(concurrent_event.reload.seats_available).to eq(11)
+    expect(Booking.where(id: concurrent_booking.id).count).to eq(1)
+  end
+end
