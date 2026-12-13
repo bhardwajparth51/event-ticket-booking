@@ -1,0 +1,164 @@
+require "rails_helper"
+
+RSpec.describe "POST /api/bookings/:id/cancel", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
+  let(:user) { create(:user) }
+  let(:other_user) { create(:user) }
+  let(:user_headers) { { "Authorization" => "Bearer #{JsonWebToken.encode(user)}" } }
+  let(:other_headers) { { "Authorization" => "Bearer #{JsonWebToken.encode(other_user)}" } }
+  let!(:event) do
+    create(
+      :event,
+      name: "Technology Conference",
+      date_time: 1.week.from_now,
+      ticket_price: BigDecimal("1500.50"),
+      seats_available: 10
+    )
+  end
+  let!(:booking) do
+    create(
+      :booking,
+      user: user,
+      event: event,
+      tickets: 3,
+      ticket_price: BigDecimal("1500.50"),
+      total_price: BigDecimal("4501.50"),
+      status: "confirmed"
+    )
+  end
+
+  describe "authorization" do
+    it "returns 401 when unauthenticated without changing booking or seats" do
+      post "/api/bookings/#{booking.id}/cancel"
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body).to eq("error" => "Unauthorized")
+      expect(booking.reload.status).to eq("confirmed")
+      expect(event.reload.seats_available).to eq(10)
+    end
+
+    it "returns 404 when another user attempts to cancel the booking" do
+      post "/api/bookings/#{booking.id}/cancel", headers: other_headers
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to eq("error" => "Booking not found")
+      expect(booking.reload.status).to eq("confirmed")
+      expect(event.reload.seats_available).to eq(10)
+    end
+
+    it "returns 404 when the booking does not exist" do
+      post "/api/bookings/999999/cancel", headers: user_headers
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to eq("error" => "Booking not found")
+    end
+  end
+
+  describe "successful cancellation" do
+    it "cancels the confirmed booking, restores seats, preserves history, and reflects in GET /api/bookings/me" do
+      freeze_time do
+        expect {
+          post "/api/bookings/#{booking.id}/cancel", headers: user_headers
+        }.not_to change(Booking, :count)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq("application/json")
+        expect(response.parsed_body).to eq(
+          "booking" => {
+            "id" => booking.id,
+            "event_id" => event.id,
+            "event_name" => "Technology Conference",
+            "tickets" => 3,
+            "ticket_price" => "1500.50",
+            "total_price" => "4501.50",
+            "booked_at" => booking.booked_at.utc.iso8601,
+            "status" => "cancelled"
+          }
+        )
+
+        expect(booking.reload.status).to eq("cancelled")
+        expect(event.reload.seats_available).to eq(13)
+
+        get "/api/bookings/me", headers: user_headers
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.fetch("bookings").first).to include(
+          "id" => booking.id,
+          "status" => "cancelled",
+          "ticket_price" => "1500.50",
+          "total_price" => "4501.50"
+        )
+      end
+    end
+  end
+
+  describe "invalid cancellations" do
+    it "rejects cancelling an already-cancelled booking without changing seats" do
+      booking.update!(status: "cancelled")
+
+      post "/api/bookings/#{booking.id}/cancel", headers: user_headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+      expect(booking.reload.status).to eq("cancelled")
+      expect(event.reload.seats_available).to eq(10)
+    end
+
+    it "rejects cancelling bookings for past events and events starting at Time.current" do
+      freeze_time do
+        past_event = create(:event, date_time: 1.second.ago, seats_available: 4)
+        past_booking = create(:booking, user: user, event: past_event, tickets: 2, status: "confirmed")
+
+        current_event = create(:event, date_time: Time.current, seats_available: 4)
+        current_booking = create(:booking, user: user, event: current_event, tickets: 2, status: "confirmed")
+
+        [ [ past_booking, past_event ], [ current_booking, current_event ] ].each do |target_booking, target_event|
+          post "/api/bookings/#{target_booking.id}/cancel", headers: user_headers
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.parsed_body["errors"]).to be_present
+          expect(target_booking.reload.status).to eq("confirmed")
+          expect(target_event.reload.seats_available).to eq(4)
+        end
+      end
+    end
+  end
+
+  describe "atomicity" do
+    it "rolls back status update if seat restoration fails" do
+      allow(Event).to receive(:lock).and_wrap_original do |original_lock, *args|
+        relation = original_lock.call(*args)
+        allow(relation).to receive(:find).and_wrap_original do |original_find, id|
+          locked_event = original_find.call(id)
+          allow(locked_event).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(locked_event))
+          locked_event
+        end
+        relation
+      end
+
+      post "/api/bookings/#{booking.id}/cancel", headers: user_headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(booking.reload.status).to eq("confirmed")
+      expect(event.reload.seats_available).to eq(10)
+    end
+
+    it "rolls back seat restoration if booking status update fails" do
+      allow(Booking).to receive(:lock).and_wrap_original do |original_lock, *args|
+        relation = original_lock.call(*args)
+        allow(relation).to receive(:find_by!).and_wrap_original do |original_find_by, query|
+          locked_booking = original_find_by.call(query)
+          allow(locked_booking).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(locked_booking))
+          locked_booking
+        end
+        relation
+      end
+
+      post "/api/bookings/#{booking.id}/cancel", headers: user_headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(booking.reload.status).to eq("confirmed")
+      expect(event.reload.seats_available).to eq(10)
+    end
+  end
+end
