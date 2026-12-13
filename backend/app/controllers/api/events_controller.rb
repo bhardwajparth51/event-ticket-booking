@@ -10,7 +10,7 @@ module Api
     MAX_SEARCH_TERM_LENGTH = 255
 
     before_action :require_admin!, only: %i[create update destroy add_seats]
-    before_action :set_event, only: %i[update add_seats]
+    before_action :set_event, only: :update
 
     def index
       events = Event.upcoming.map { |event| event_response(event) }
@@ -61,21 +61,27 @@ module Api
         return render json: { errors: [ "Seats must be an integer greater than 0" ] }, status: :unprocessable_content
       end
 
+      event = nil
       overflow = false
-      @event.with_lock do
-        new_total = @event.seats_available + seats
+
+      Event.transaction do
+        event = Event.lock.find(params[:id])
+        new_total = event.seats_available + seats
         if new_total > Event::MAX_SEATS
           overflow = true
-        else
-          @event.update!(seats_available: new_total)
+          raise ActiveRecord::Rollback
         end
+
+        event.update!(seats_available: new_total)
       end
 
       if overflow
         return render json: { errors: [ "Seats available exceeds maximum allowed capacity" ] }, status: :unprocessable_content
       end
 
-      render json: { event: event_response(@event) }, status: :ok
+      render json: { event: event_response(event) }, status: :ok
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: "Event not found" }, status: :not_found
     end
 
     def destroy
