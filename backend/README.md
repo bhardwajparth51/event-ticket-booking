@@ -304,6 +304,37 @@ Success response (`201 Created`):
 
 Returns `401 Unauthorized` when unauthenticated, `404 Not Found` when the event does not exist, and `422 Unprocessable Content` (`{ "errors": [ "..." ] }`) on invalid `tickets` types/counts, insufficient seats, sold-out events, or past/started events.
 
+### My Bookings (Authenticated User)
+
+```http
+GET /api/bookings/me
+Authorization: Bearer <user-jwt>
+```
+
+Returns `200 OK` with the authenticated user's bookings (both `confirmed` and `cancelled`) ordered newest first (`booked_at DESC, id DESC`), preserving booking-time `ticket_price` and `total_price` snapshots:
+
+```json
+{
+  "bookings": [
+    {
+      "id": 12,
+      "event_id": 4,
+      "event_name": "Technology Conference",
+      "event_venue": "New Delhi",
+      "event_category": "Technology",
+      "event_date_time": "2027-05-01T10:00:00Z",
+      "tickets": 2,
+      "ticket_price": "1500.50",
+      "total_price": "3001.00",
+      "booked_at": "2026-12-13T12:00:00Z",
+      "status": "confirmed"
+    }
+  ]
+}
+```
+
+Returns `{ "bookings": [] }` when the user has no bookings, or `401 Unauthorized` when unauthenticated.
+
 ## Testing, Linting & Security Checks
 
 - **Full RSpec suite** (model, request, and concern specs):
