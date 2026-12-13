@@ -10,7 +10,7 @@ module Api
     MAX_SEARCH_TERM_LENGTH = 255
 
     before_action :require_admin!, only: %i[create update destroy add_seats]
-    before_action :set_event, only: %i[update destroy add_seats]
+    before_action :set_event, only: %i[update add_seats]
 
     def index
       events = Event.upcoming.map { |event| event_response(event) }
@@ -79,11 +79,29 @@ module Api
     end
 
     def destroy
-      if @event.destroy
+      deleted = false
+      errors = nil
+
+      Event.transaction do
+        event = Event.lock.find(params[:id])
+        if event.destroy
+          deleted = true
+        else
+          errors = event.errors.full_messages
+          raise ActiveRecord::Rollback
+        end
+      end
+
+      if deleted
         head :no_content
       else
-        render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+        render json: { errors: errors }, status: :unprocessable_content
       end
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: "Event not found" }, status: :not_found
+    rescue ActiveRecord::InvalidForeignKey
+      render json: { errors: [ "Cannot delete record because dependent bookings exist" ] },
+             status: :unprocessable_content
     end
 
     private
