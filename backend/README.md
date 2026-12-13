@@ -263,7 +263,46 @@ DELETE /api/events/:id
 Authorization: Bearer <admin-jwt>
 ```
 
-Deletes the event and returns `204 No Content`, or `404 Not Found` when missing. *(Future Phase 4 booking foreign keys may restrict deleting events that have bookings.)*
+Deletes the event and returns `204 No Content`, `404 Not Found` when missing, or `422 Unprocessable Content` when dependent bookings exist.
+
+## Ticket Booking API
+
+### Book Tickets (Authenticated User)
+
+```http
+POST /api/events/:id/book
+Authorization: Bearer <user-jwt>
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "tickets": 2
+}
+```
+
+Locks the event row (`SELECT ... FOR UPDATE`) inside a PostgreSQL transaction, verifies the event is upcoming (`date_time > Time.current`) and has sufficient `seats_available`, captures `event.ticket_price` and `ticket_price * tickets` (`decimal(15, 2)`), creates a `confirmed` booking, and deducts seats atomically.
+
+Success response (`201 Created`):
+
+```json
+{
+  "booking": {
+    "id": 1,
+    "event_id": 1,
+    "event_name": "Technology Conference",
+    "tickets": 2,
+    "ticket_price": "1500.50",
+    "total_price": "3001.00",
+    "booked_at": "2027-05-01T10:00:00Z",
+    "status": "confirmed"
+  }
+}
+```
+
+Returns `401 Unauthorized` when unauthenticated, `404 Not Found` when the event does not exist, and `422 Unprocessable Content` (`{ "errors": [ "..." ] }`) on invalid `tickets` types/counts, insufficient seats, sold-out events, or past/started events.
 
 ## Testing, Linting & Security Checks
 
