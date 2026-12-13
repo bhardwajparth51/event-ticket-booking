@@ -16,6 +16,7 @@ Rails.application.routes.draw do
     end
 
     get "bookings/me", to: "bookings#me"
+    post "bookings/:id/cancel", to: "bookings#cancel"
 
     namespace :v1 do
       get "health", to: "health#show"

@@ -15,7 +15,17 @@ module Api
       end
 
       result = BookEvent.call(user: current_user, event_id: params[:id], tickets: tickets)
+      render_booking_result(result)
+    end
 
+    def cancel
+      result = CancelBooking.call(user: current_user, booking_id: params[:id])
+      render_booking_result(result)
+    end
+
+    private
+
+    def render_booking_result(result)
       if result.booking
         render json: { booking: booking_response(result.booking) }, status: result.status
       elsif result.status == :not_found
@@ -24,8 +34,6 @@ module Api
         render json: { errors: result.errors }, status: result.status
       end
     end
-
-    private
 
     def booking_response(booking)
       {
