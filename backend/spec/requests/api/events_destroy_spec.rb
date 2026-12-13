@@ -44,5 +44,17 @@ RSpec.describe "DELETE /api/events/:id", type: :request do
       expect(response).to have_http_status(:not_found)
       expect(response.parsed_body).to eq("error" => "Event not found")
     end
+
+    it "returns 422 and preserves the event and booking when bookings exist" do
+      booking = create(:booking, event: event)
+
+      expect {
+        delete "/api/events/#{event.id}", headers: admin_headers
+      }.not_to change(Event, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to be_present
+      expect(Booking.exists?(booking.id)).to be(true)
+    end
   end
 end
