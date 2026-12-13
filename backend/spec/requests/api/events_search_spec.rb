@@ -95,11 +95,14 @@ RSpec.describe "GET /api/events/search", type: :request do
       end
     end
 
-    it "rejects non-string and excessively long text filter parameters with 422" do
+    it "rejects non-string, null-byte, and excessively long text filter parameters with 422" do
       [
         { name: [ "music" ] },
         { venue: { q: "delhi" } },
         { category: [ "concert" ] },
+        { name: "mu\x00sic" },
+        { venue: "del\x00hi" },
+        { category: "con\x00cert" },
         { name: "a" * 256 }
       ].each do |invalid_params|
         get "/api/events/search", params: invalid_params

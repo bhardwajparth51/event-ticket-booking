@@ -112,7 +112,11 @@ RSpec.describe "POST /api/events", type: :request do
         valid_payload.merge(seats_available: 12.5),
         valid_payload.merge(seats_available: true),
         valid_payload.merge(date_time: "not-a-date"),
-        valid_payload.merge(date_time: 12345)
+        valid_payload.merge(date_time: 12345),
+        valid_payload.merge(event_code: "TECH\x00CONF"),
+        valid_payload.merge(name: "Concert\x00"),
+        valid_payload.merge(venue: "Delhi\x00Hall"),
+        valid_payload.merge(category: "Music\x00")
       ].each do |invalid_payload|
         expect {
           post "/api/events", params: invalid_payload, headers: admin_headers, as: :json

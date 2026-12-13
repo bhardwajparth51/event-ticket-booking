@@ -118,7 +118,11 @@ RSpec.describe "PUT /api/events/:id", type: :request do
         { name: "Changed Name", date_time: "not-a-date" },
         { name: "Changed Name", date_time: 12345 },
         { name: "Changed Name", seats_available: "50" },
-        { name: "Changed Name", seats_available: 12.5 }
+        { name: "Changed Name", seats_available: 12.5 },
+        { event_code: "CONF\x002027" },
+        { name: "Music\x00Festival" },
+        { venue: "Delhi\x00Hall" },
+        { category: "Tech\x00" }
       ].each do |invalid_payload|
         put "/api/events/#{event.id}",
             params: invalid_payload,
