@@ -180,6 +180,39 @@ RSpec.describe "POST /api/events/:id/book", type: :request do
       expect(response.parsed_body).to eq("error" => "Event not found")
     end
   end
+
+  describe "atomicity" do
+    it "rolls back the inserted booking if seat deduction fails after booking creation" do
+      created_booking_id = nil
+      locked_event = nil
+
+      allow(Booking).to receive(:create!).and_wrap_original do |original_create, *args, **kwargs|
+        created = original_create.call(*args, **kwargs)
+        created_booking_id = created.id
+        created
+      end
+
+      allow(Event).to receive(:lock).and_wrap_original do |original_lock, *args|
+        relation = original_lock.call(*args)
+        allow(relation).to receive(:find).and_wrap_original do |original_find, id|
+          locked_event = original_find.call(id)
+          allow(locked_event).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(locked_event))
+          locked_event
+        end
+        relation
+      end
+
+      expect {
+        post "/api/events/#{event.id}/book", params: { tickets: 2 }, headers: user_headers, as: :json
+      }.not_to change(Booking, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(created_booking_id).to be_present
+      expect(Booking.exists?(created_booking_id)).to be(false)
+      expect(locked_event).to have_received(:update!).with(seats_available: 8)
+      expect(event.reload.seats_available).to eq(10)
+    end
+  end
 end
 
 RSpec.describe "POST /api/events/:id/book concurrency", type: :request do

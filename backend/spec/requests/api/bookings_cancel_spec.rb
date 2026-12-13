@@ -122,15 +122,40 @@ RSpec.describe "POST /api/bookings/:id/cancel", type: :request do
         end
       end
     end
+
+    it "rejects cancellation when restoring seats would exceed Event::MAX_SEATS and accepts exact boundary" do
+      event.update!(seats_available: Event::MAX_SEATS - 2)
+
+      post "/api/bookings/#{booking.id}/cancel", headers: user_headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to eq("errors" => [ "Seats available exceeds maximum allowed capacity" ])
+      expect(booking.reload.status).to eq("confirmed")
+      expect(event.reload.seats_available).to eq(Event::MAX_SEATS - 2)
+
+      event.update!(seats_available: Event::MAX_SEATS - 3)
+
+      post "/api/bookings/#{booking.id}/cancel", headers: user_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(booking.reload.status).to eq("cancelled")
+      expect(event.reload.seats_available).to eq(Event::MAX_SEATS)
+    end
   end
 
   describe "atomicity" do
-    it "rolls back status update if seat restoration fails" do
+    it "rolls back status update if seat restoration fails after booking is marked cancelled" do
+      status_before_seat_update = nil
+      locked_event = nil
+
       allow(Event).to receive(:lock).and_wrap_original do |original_lock, *args|
         relation = original_lock.call(*args)
         allow(relation).to receive(:find).and_wrap_original do |original_find, id|
           locked_event = original_find.call(id)
-          allow(locked_event).to receive(:update!).and_raise(ActiveRecord::RecordInvalid.new(locked_event))
+          allow(locked_event).to receive(:update!) do |**_attrs|
+            status_before_seat_update = Booking.where(id: booking.id).pick(:status)
+            raise ActiveRecord::RecordInvalid, locked_event
+          end
           locked_event
         end
         relation
@@ -139,11 +164,15 @@ RSpec.describe "POST /api/bookings/:id/cancel", type: :request do
       post "/api/bookings/#{booking.id}/cancel", headers: user_headers
 
       expect(response).to have_http_status(:unprocessable_content)
+      expect(status_before_seat_update).to eq("cancelled")
+      expect(locked_event).to have_received(:update!).with(seats_available: 13)
       expect(booking.reload.status).to eq("confirmed")
       expect(event.reload.seats_available).to eq(10)
     end
 
     it "rolls back seat restoration if booking status update fails" do
+      locked_booking = nil
+
       allow(Booking).to receive(:lock).and_wrap_original do |original_lock, *args|
         relation = original_lock.call(*args)
         allow(relation).to receive(:find_by!).and_wrap_original do |original_find_by, query|
@@ -157,6 +186,7 @@ RSpec.describe "POST /api/bookings/:id/cancel", type: :request do
       post "/api/bookings/#{booking.id}/cancel", headers: user_headers
 
       expect(response).to have_http_status(:unprocessable_content)
+      expect(locked_booking).to have_received(:update!).with(status: :cancelled)
       expect(booking.reload.status).to eq("confirmed")
       expect(event.reload.seats_available).to eq(10)
     end
