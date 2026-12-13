@@ -187,7 +187,7 @@ module Api
         venue: event.venue,
         category: event.category,
         date_time: event.date_time.utc.iso8601,
-        ticket_price: format("%.2f", event.ticket_price),
+        ticket_price: format_decimal(event.ticket_price),
         seats_available: event.seats_available
       }
     end

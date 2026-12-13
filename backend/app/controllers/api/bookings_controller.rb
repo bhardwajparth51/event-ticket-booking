@@ -42,11 +42,6 @@ module Api
       }
     end
 
-    def format_decimal(amount)
-      whole, fraction = amount.to_d.round(2).to_s("F").split(".", 2)
-      "#{whole}.#{fraction.ljust(2, '0')}"
-    end
-
     def booking_history_response(booking)
       booking_response(booking).merge(
         event_venue: booking.event.venue,
