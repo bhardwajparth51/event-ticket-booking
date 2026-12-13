@@ -104,38 +104,83 @@ RSpec.describe "POST /api/events/:id/add-seats concurrency", type: :request do
     User.where(id: concurrent_admin.id).delete_all
   end
 
+  def wait_for_locked_backend(db_name)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    loop do
+      waiting_count = ActiveRecord::Base.connection.select_value(<<~SQL).to_i
+        SELECT COUNT(*)
+        FROM pg_stat_activity
+        WHERE datname = #{ActiveRecord::Base.connection.quote(db_name)}
+          AND pid <> pg_backend_pid()
+          AND state = 'active'
+          AND wait_event_type = 'Lock'
+      SQL
+      return if waiting_count.positive?
+      raise "Timed out waiting for PostgreSQL lock contention" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      Thread.pass
+    end
+  end
+
   it "serializes simultaneous add-seats requests across independent connections without losing increments" do
-    mutex = Mutex.new
-    barrier = ConditionVariable.new
-    ready = 0
+    db_name = ActiveRecord::Base.connection.current_database
+    first_locked = Queue.new
+    release_first = Queue.new
+    intercept_mutex = Mutex.new
+    first_intercepted = false
 
-    threads = Array.new(2) do
-      Thread.new do
-        mutex.synchronize do
-          ready += 1
-          if ready < 2
-            barrier.wait(mutex)
-          else
-            barrier.broadcast
-          end
-        end
+    allow_any_instance_of(Event).to receive(:update!).and_wrap_original do |original_update, *args, **kwargs|
+      should_pause = intercept_mutex.synchronize do
+        next false if first_intercepted
 
-        session = ActionDispatch::Integration::Session.new(Rails.application)
-        session.post(
-          "/api/events/#{concurrent_event.id}/add-seats",
-          params: { seats: 50 }.to_json,
-          headers: concurrent_headers
-        )
-        session.response.status
-      ensure
-        ActiveRecord::Base.connection_handler.clear_active_connections!
+        first_intercepted = true
       end
+
+      if should_pause
+        first_locked.push(:locked)
+        release_first.pop
+      end
+
+      original_update.call(*args, **kwargs)
     end
 
-    statuses = threads.map(&:value)
+    first_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.post(
+        "/api/events/#{concurrent_event.id}/add-seats",
+        params: { seats: 50 }.to_json,
+        headers: concurrent_headers
+      )
+      session.response.status
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    expect(first_locked.pop).to eq(:locked)
+
+    second_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.post(
+        "/api/events/#{concurrent_event.id}/add-seats",
+        params: { seats: 50 }.to_json,
+        headers: concurrent_headers
+      )
+      session.response.status
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    wait_for_locked_backend(db_name)
+    release_first.push(:go)
+
+    statuses = [ first_thread.value, second_thread.value ]
 
     expect(statuses).to eq([ 200, 200 ])
     expect(concurrent_event.reload.seats_available).to eq(200)
+  ensure
+    release_first&.push(:go)
+    first_thread&.join(2)
+    second_thread&.join(2)
   end
 
   it "returns 404 instead of crashing when a concurrent delete removes the event before lock acquisition" do

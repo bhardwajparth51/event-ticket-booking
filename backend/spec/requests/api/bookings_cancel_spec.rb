@@ -211,35 +211,65 @@ RSpec.describe "POST /api/bookings/:id/cancel concurrency", type: :request do
     User.where(id: concurrent_user.id).delete_all
   end
 
+  def wait_for_locked_backend(db_name)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    loop do
+      waiting_count = ActiveRecord::Base.connection.select_value(<<~SQL).to_i
+        SELECT COUNT(*)
+        FROM pg_stat_activity
+        WHERE datname = #{ActiveRecord::Base.connection.quote(db_name)}
+          AND pid <> pg_backend_pid()
+          AND state = 'active'
+          AND wait_event_type = 'Lock'
+      SQL
+      return if waiting_count.positive?
+      raise "Timed out waiting for PostgreSQL lock contention" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      Thread.pass
+    end
+  end
+
   it "restores seats exactly once when two requests concurrently cancel the same booking" do
-    mutex = Mutex.new
-    barrier = ConditionVariable.new
-    ready = 0
+    db_name = ActiveRecord::Base.connection.current_database
+    first_locked = Queue.new
+    release_first = Queue.new
 
-    threads = Array.new(2) do
-      Thread.new do
-        mutex.synchronize do
-          ready += 1
-          if ready < 2
-            barrier.wait(mutex)
-          else
-            barrier.broadcast
-          end
-        end
-
-        session = ActionDispatch::Integration::Session.new(Rails.application)
-        session.post(
-          "/api/bookings/#{concurrent_booking.id}/cancel",
-          headers: concurrent_headers
-        )
-        [ session.response.status, JSON.parse(session.response.body) ]
-      ensure
-        ActiveRecord::Base.connection_handler.clear_active_connections!
-      end
+    allow_any_instance_of(Booking).to receive(:update!).and_wrap_original do |original_update, *args, **kwargs|
+      updated = original_update.call(*args, **kwargs)
+      first_locked.push(:locked)
+      release_first.pop
+      updated
     end
 
-    results = threads.map(&:value)
-    statuses = results.map(&:first).sort
+    first_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.post(
+        "/api/bookings/#{concurrent_booking.id}/cancel",
+        headers: concurrent_headers
+      )
+      [ session.response.status, JSON.parse(session.response.body) ]
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    expect(first_locked.pop).to eq(:locked)
+
+    second_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.post(
+        "/api/bookings/#{concurrent_booking.id}/cancel",
+        headers: concurrent_headers
+      )
+      [ session.response.status, JSON.parse(session.response.body) ]
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    wait_for_locked_backend(db_name)
+    release_first.push(:go)
+
+    results = [ first_thread.value, second_thread.value ]
+    statuses = results.map(&:first)
     failed_bodies = results.select { |status, _| status == 422 }.map(&:last)
 
     expect(statuses).to eq([ 200, 422 ])
@@ -247,5 +277,9 @@ RSpec.describe "POST /api/bookings/:id/cancel concurrency", type: :request do
     expect(concurrent_booking.reload.status).to eq("cancelled")
     expect(concurrent_event.reload.seats_available).to eq(11)
     expect(Booking.where(id: concurrent_booking.id).count).to eq(1)
+  ensure
+    release_first&.push(:go)
+    first_thread&.join(2)
+    second_thread&.join(2)
   end
 end
