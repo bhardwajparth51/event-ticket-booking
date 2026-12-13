@@ -119,9 +119,13 @@ module Api
     def event_input_errors
       errors = STRING_FIELDS.filter_map do |field|
         value = params[field]
-        next if value.nil? || value.is_a?(String)
+        next if value.nil?
 
-        "#{field.to_s.humanize} must be a string"
+        if !value.is_a?(String)
+          "#{field.to_s.humanize} must be a string"
+        elsif value.include?("\x00")
+          "#{field.to_s.humanize} cannot contain null bytes"
+        end
       end
 
       if params.key?(:date_time) && !params[:date_time].nil? && !valid_iso8601_datetime?(params[:date_time])
@@ -216,6 +220,11 @@ module Api
 
       unless value.is_a?(String)
         errors << "#{key.to_s.humanize} must be a string"
+        return nil
+      end
+
+      if value.include?("\x00")
+        errors << "#{key.to_s.humanize} cannot contain null bytes"
         return nil
       end
 
