@@ -1,3 +1,4 @@
+require "date"
 require "time"
 
 module Api
@@ -5,6 +6,8 @@ module Api
     STRING_FIELDS = %i[event_code name venue category].freeze
     EVENT_FIELDS = (STRING_FIELDS + %i[date_time ticket_price seats_available]).freeze
     DECIMAL_PATTERN = /\A-?\d+(?:\.\d{1,2})?\z/
+    ISO_DATE_PATTERN = /\A\d{4}-\d{2}-\d{2}\z/
+    MAX_SEARCH_TERM_LENGTH = 255
 
     before_action :require_admin!, only: %i[create update destroy add_seats]
     before_action :set_event, only: %i[update destroy add_seats]
@@ -12,6 +15,14 @@ module Api
     def index
       events = Event.upcoming.map { |event| event_response(event) }
       render json: { events: events }, status: :ok
+    end
+
+    def search
+      filters, errors = parse_search_filters
+      return render json: { errors: errors }, status: :unprocessable_content if errors.any?
+
+      events = apply_search_filters(Event.upcoming, filters)
+      render json: { events: events.map { |event| event_response(event) } }, status: :ok
     end
 
     def create
@@ -140,6 +151,111 @@ module Api
         ticket_price: format("%.2f", event.ticket_price),
         seats_available: event.seats_available
       }
+    end
+
+    def parse_search_filters
+      errors = []
+      filters = {
+        name: parse_search_text(:name, errors),
+        venue: parse_search_text(:venue, errors),
+        category: parse_search_text(:category, errors),
+        start_date: parse_iso_date(:start_date, errors),
+        end_date: parse_iso_date(:end_date, errors),
+        min_price: parse_price_filter(:min_price, errors),
+        max_price: parse_price_filter(:max_price, errors)
+      }
+
+      if filters[:start_date] && filters[:end_date] && filters[:start_date] > filters[:end_date]
+        errors << "Start date must be on or before end date"
+      end
+
+      if filters[:min_price] && filters[:max_price] && filters[:min_price] > filters[:max_price]
+        errors << "Min price must be less than or equal to max price"
+      end
+
+      [ filters, errors ]
+    end
+
+    def apply_search_filters(scope, filters)
+      scope = scope.matching_name(filters[:name]) if filters[:name]
+      scope = scope.matching_venue(filters[:venue]) if filters[:venue]
+      scope = scope.in_category(filters[:category]) if filters[:category]
+      scope = scope.where("date_time >= ?", filters[:start_date].in_time_zone.beginning_of_day) if filters[:start_date]
+      if filters[:end_date]
+        scope = scope.where("date_time < ?", (filters[:end_date] + 1.day).in_time_zone.beginning_of_day)
+      end
+      scope = scope.where("ticket_price >= ?", filters[:min_price]) if filters[:min_price]
+      scope = scope.where("ticket_price <= ?", filters[:max_price]) if filters[:max_price]
+      scope
+    end
+
+    def parse_search_text(key, errors)
+      value = params[key]
+      return nil if value.nil?
+
+      unless value.is_a?(String)
+        errors << "#{key.to_s.humanize} must be a string"
+        return nil
+      end
+
+      stripped = value.strip
+      return nil if stripped.empty?
+
+      if stripped.length > MAX_SEARCH_TERM_LENGTH
+        errors << "#{key.to_s.humanize} is too long (maximum is #{MAX_SEARCH_TERM_LENGTH} characters)"
+        return nil
+      end
+
+      stripped
+    end
+
+    def parse_iso_date(key, errors)
+      value = params[key]
+      return nil if value.nil?
+
+      unless value.is_a?(String)
+        errors << "#{key.to_s.humanize} must be a valid YYYY-MM-DD date"
+        return nil
+      end
+
+      stripped = value.strip
+      return nil if stripped.empty?
+
+      unless ISO_DATE_PATTERN.match?(stripped)
+        errors << "#{key.to_s.humanize} must be a valid YYYY-MM-DD date"
+        return nil
+      end
+
+      Date.iso8601(stripped)
+    rescue Date::Error
+      errors << "#{key.to_s.humanize} must be a valid YYYY-MM-DD date"
+      nil
+    end
+
+    def parse_price_filter(key, errors)
+      value = params[key]
+      return nil if value.nil?
+
+      normalized = value.is_a?(String) ? value.strip : value
+      return nil if normalized.is_a?(String) && normalized.empty?
+
+      unless valid_decimal_input?(normalized)
+        errors << "#{key.to_s.humanize} must be a valid decimal amount"
+        return nil
+      end
+
+      amount = BigDecimal(normalized.to_s)
+      if amount.negative?
+        errors << "#{key.to_s.humanize} must be greater than or equal to 0"
+        return nil
+      end
+
+      if amount > Event::MAX_TICKET_PRICE
+        errors << "#{key.to_s.humanize} must be less than or equal to #{Event::MAX_TICKET_PRICE.to_s('F')}"
+        return nil
+      end
+
+      amount
     end
   end
 end

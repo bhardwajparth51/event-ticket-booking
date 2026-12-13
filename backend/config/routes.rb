@@ -10,6 +10,7 @@ Rails.application.routes.draw do
     post "auth/login", to: "auth#login"
 
     resources :events, only: %i[index create update destroy] do
+      get "search", on: :collection
       post "add-seats", on: :member, to: "events#add_seats"
     end
 

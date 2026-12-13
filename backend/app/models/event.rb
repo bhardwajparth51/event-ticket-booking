@@ -22,4 +22,7 @@ class Event < ApplicationRecord
             }
 
   scope :upcoming, -> { where("date_time > ?", Time.current).order(date_time: :asc, id: :asc) }
+  scope :matching_name, ->(term) { where("name ILIKE ?", "%#{sanitize_sql_like(term)}%") }
+  scope :matching_venue, ->(term) { where("venue ILIKE ?", "%#{sanitize_sql_like(term)}%") }
+  scope :in_category, ->(category) { where("LOWER(category) = ?", category.downcase) }
 end
