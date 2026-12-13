@@ -1,0 +1,165 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-canvas: #F7F5F0;
+  --color-surface: #FFFFFF;
+  --color-ink: #171717;
+  --color-muted: #5F5F5F;
+  --color-primary: #B8402B;
+  --color-primary-hover: #9C3523;
+  --color-divider: #E8E5DF;
+  --color-input-border: #8A8580;
+  --color-success: #1F7049;
+  --color-warning: #8A5200;
+  --color-danger: #B42318;
+}
+
+@layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: "Manrope", "Inter", system-ui, sans-serif;
+  }
+
+  a,
+  button,
+  summary {
+    transition:
+      color 160ms ease-out,
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out,
+      opacity 160ms ease-out,
+      transform 140ms ease-out;
+  }
+
+  input,
+  select,
+  textarea {
+    transition:
+      border-color 160ms ease-out,
+      background-color 160ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.985);
+  }
+
+  :is(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.motion-fade {
+  animation: ui-fade-in 180ms ease-out both;
+}
+
+.motion-rise {
+  animation: ui-fade-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-card {
+  animation: ui-fade-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-surface {
+  transition:
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out,
+    background-color 180ms ease-out;
+}
+
+.motion-spinner {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: 0.5rem;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: ui-spin 700ms linear infinite;
+}
+
+dialog[open] {
+  animation: ui-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+dialog[open]::backdrop {
+  animation: ui-fade-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-fade,
+  .motion-rise,
+  .motion-card,
+  .motion-spinner,
+  dialog[open],
+  dialog[open]::backdrop {
+    animation: none !important;
+  }
+
+  a,
+  button,
+  summary,
+  input,
+  select,
+  textarea,
+  .motion-surface {
+    transition-duration: 0.01ms !important;
+  }
+
+  button:not(:disabled):active {
+    transform: none !important;
+  }
+}
