@@ -3,8 +3,8 @@ module Api
     REGISTER_FIELDS = %i[email password password_confirmation].freeze
 
     def register
-      type_errors = non_string_field_errors(REGISTER_FIELDS)
-      return render json: { errors: type_errors }, status: :unprocessable_content if type_errors.any?
+      field_errors = credential_field_errors(REGISTER_FIELDS)
+      return render json: { errors: field_errors }, status: :unprocessable_content if field_errors.any?
 
       user = User.new(register_params)
 
@@ -19,7 +19,7 @@ module Api
     end
 
     def login
-      unless params[:email].is_a?(String) && params[:password].is_a?(String)
+      unless valid_credential_string?(params[:email]) && valid_credential_string?(params[:password])
         return render json: { error: "Invalid email or password" }, status: :unauthorized
       end
 
@@ -34,13 +34,21 @@ module Api
 
     private
 
-    def non_string_field_errors(fields)
+    def credential_field_errors(fields)
       fields.filter_map do |field|
         value = params[field]
-        next if value.nil? || value.is_a?(String)
+        next if value.nil?
 
-        "#{field.to_s.humanize} must be a string"
+        if !value.is_a?(String)
+          "#{field.to_s.humanize} must be a string"
+        elsif value.include?("\x00")
+          "#{field.to_s.humanize} cannot contain null bytes"
+        end
       end
+    end
+
+    def valid_credential_string?(value)
+      value.is_a?(String) && !value.include?("\x00")
     end
 
     def register_params
