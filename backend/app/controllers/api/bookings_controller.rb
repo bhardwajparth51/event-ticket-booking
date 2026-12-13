@@ -2,6 +2,11 @@ module Api
   class BookingsController < ApplicationController
     before_action :authenticate_user!
 
+    def me
+      bookings = current_user.bookings.includes(:event).order(booked_at: :desc, id: :desc)
+      render json: { bookings: bookings.map { |booking| booking_history_response(booking) } }, status: :ok
+    end
+
     def create
       tickets = params[:tickets]
       unless tickets.is_a?(Integer) && tickets.positive?
@@ -33,6 +38,14 @@ module Api
         booked_at: booking.booked_at.utc.iso8601,
         status: booking.status
       }
+    end
+
+    def booking_history_response(booking)
+      booking_response(booking).merge(
+        event_venue: booking.event.venue,
+        event_category: booking.event.category,
+        event_date_time: booking.event.date_time.utc.iso8601
+      )
     end
   end
 end

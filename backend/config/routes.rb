@@ -15,6 +15,8 @@ Rails.application.routes.draw do
       post "book", on: :member, to: "bookings#create"
     end
 
+    get "bookings/me", to: "bookings#me"
+
     namespace :v1 do
       get "health", to: "health#show"
     end
