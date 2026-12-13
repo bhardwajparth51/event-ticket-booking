@@ -335,6 +335,34 @@ Returns `200 OK` with the authenticated user's bookings (both `confirmed` and `c
 
 Returns `{ "bookings": [] }` when the user has no bookings, or `401 Unauthorized` when unauthenticated.
 
+### Cancel Booking (Authenticated Owner)
+
+```http
+POST /api/bookings/:id/cancel
+Authorization: Bearer <user-jwt>
+```
+
+Locks the owner's `Booking` row and associated `Event` row inside a PostgreSQL transaction, verifies the booking is `confirmed` and the event has not started (`date_time > Time.current`), marks the booking `cancelled` (preserving history), and restores `booking.tickets` to `event.seats_available` atomically.
+
+Success response (`200 OK`):
+
+```json
+{
+  "booking": {
+    "id": 12,
+    "event_id": 4,
+    "event_name": "Technology Conference",
+    "tickets": 2,
+    "ticket_price": "1500.50",
+    "total_price": "3001.00",
+    "booked_at": "2026-12-13T12:00:00Z",
+    "status": "cancelled"
+  }
+}
+```
+
+Returns `401 Unauthorized` when unauthenticated, `404 Not Found` when nonexistent or owned by another user, and `422 Unprocessable Content` (`{ "errors": [ "..." ] }`) if already cancelled or the event has already started.
+
 ## Testing, Linting & Security Checks
 
 - **Full RSpec suite** (model, request, and concern specs):
