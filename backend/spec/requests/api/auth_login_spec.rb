@@ -70,5 +70,26 @@ RSpec.describe "POST /api/auth/login", type: :request do
         expect(response.parsed_body).not_to have_key("token")
       end
     end
+
+    it "returns the same generic 401 error for null bytes at start, middle, or end of email and password" do
+      expected_error = { "error" => "Invalid email or password" }
+
+      [
+        { email: "\x00user@example.com", password: "password123" },
+        { email: "user\x00@example.com", password: "password123" },
+        { email: "user@example.com\x00", password: "password123" },
+        { email: "user@example.com", password: "\x00password123" },
+        { email: "user@example.com", password: "pass\x00word123" },
+        { email: "user@example.com", password: "password123\x00" },
+        { email: "unknown\x00@example.com", password: "password123" }
+      ].each do |malformed_payload|
+        post "/api/auth/login", params: malformed_payload, as: :json
+
+        expect(response).to have_http_status(:unauthorized)
+        expect(response.media_type).to eq("application/json")
+        expect(response.parsed_body).to eq(expected_error)
+        expect(response.parsed_body).not_to have_key("token")
+      end
+    end
   end
 end

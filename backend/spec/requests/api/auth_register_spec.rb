@@ -132,5 +132,27 @@ RSpec.describe "POST /api/auth/register", type: :request do
         expect(response.parsed_body["errors"]).to include(expected_message)
       end
     end
+
+    it "rejects null bytes at the start, middle, or end of credential strings with 422" do
+      [
+        [ valid_payload.merge(email: "\x00user@example.com"), "Email cannot contain null bytes" ],
+        [ valid_payload.merge(email: "user\x00@example.com"), "Email cannot contain null bytes" ],
+        [ valid_payload.merge(email: "user@example.com\x00"), "Email cannot contain null bytes" ],
+        [ valid_payload.merge(password: "\x00password123", password_confirmation: "\x00password123"), "Password cannot contain null bytes" ],
+        [ valid_payload.merge(password: "pass\x00word123", password_confirmation: "pass\x00word123"), "Password cannot contain null bytes" ],
+        [ valid_payload.merge(password: "password123\x00", password_confirmation: "password123\x00"), "Password cannot contain null bytes" ],
+        [ valid_payload.merge(password_confirmation: "\x00password123"), "Password confirmation cannot contain null bytes" ],
+        [ valid_payload.merge(password_confirmation: "pass\x00word123"), "Password confirmation cannot contain null bytes" ],
+        [ valid_payload.merge(password_confirmation: "password123\x00"), "Password confirmation cannot contain null bytes" ]
+      ].each do |malformed_payload, expected_message|
+        expect {
+          post "/api/auth/register", params: malformed_payload, as: :json
+        }.not_to change(User, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.media_type).to eq("application/json")
+        expect(response.parsed_body["errors"]).to include(expected_message)
+      end
+    end
   end
 end
