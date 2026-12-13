@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_115940) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_124207) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -19,14 +19,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_115940) do
     t.bigint "event_id", null: false
     t.integer "tickets", null: false
     t.decimal "ticket_price", precision: 10, scale: 2, null: false
-    t.decimal "total_price", precision: 15, scale: 2, null: false
+    t.decimal "total_price", precision: 20, scale: 2, null: false
     t.datetime "booked_at", null: false
     t.string "status", default: "confirmed", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["event_id"], name: "index_bookings_on_event_id"
     t.index ["user_id", "booked_at"], name: "index_bookings_on_user_id_and_booked_at"
-    t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying, 'cancelled'::character varying]::text[])", name: "bookings_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['confirmed'::character varying::text, 'cancelled'::character varying::text])", name: "bookings_status_check"
     t.check_constraint "ticket_price >= 0::numeric", name: "bookings_ticket_price_non_negative"
     t.check_constraint "tickets >= 1", name: "bookings_tickets_positive"
     t.check_constraint "total_price >= 0::numeric", name: "bookings_total_price_non_negative"
@@ -55,7 +55,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_115940) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index "lower((email)::text)", name: "index_users_on_lower_email", unique: true
-    t.check_constraint "role::text = ANY (ARRAY['user'::character varying, 'admin'::character varying]::text[])", name: "users_role_check"
+    t.check_constraint "role::text = ANY (ARRAY['user'::character varying::text, 'admin'::character varying::text])", name: "users_role_check"
   end
 
   add_foreign_key "bookings", "events", on_delete: :restrict

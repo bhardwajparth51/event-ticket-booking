@@ -7,7 +7,7 @@ RSpec.describe Booking, type: :model do
   end
 
   describe "valid bookings and price snapshot" do
-    it "creates valid confirmed and cancelled bookings and preserves decimal(15, 2) totals" do
+    it "creates valid confirmed and cancelled bookings and preserves decimal(20, 2) totals" do
       user = create(:user)
       event = create(:event, ticket_price: BigDecimal("1500.50"))
 

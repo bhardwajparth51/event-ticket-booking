@@ -1,7 +1,7 @@
 class Booking < ApplicationRecord
   MAX_TICKETS = Event::MAX_SEATS
   MAX_TICKET_PRICE = Event::MAX_TICKET_PRICE
-  MAX_TOTAL_PRICE = BigDecimal("9999999999999.99")
+  MAX_TOTAL_PRICE = MAX_TICKET_PRICE * MAX_TICKETS
 
   belongs_to :user
   belongs_to :event

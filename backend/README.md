@@ -283,7 +283,7 @@ Request body:
 }
 ```
 
-Locks the event row (`SELECT ... FOR UPDATE`) inside a PostgreSQL transaction, verifies the event is upcoming (`date_time > Time.current`) and has sufficient `seats_available`, captures `event.ticket_price` and `ticket_price * tickets` (`decimal(15, 2)`), creates a `confirmed` booking, and deducts seats atomically.
+Locks the event row (`SELECT ... FOR UPDATE`) inside a PostgreSQL transaction, verifies the event is upcoming (`date_time > Time.current`) and has sufficient `seats_available`, captures `event.ticket_price` and `ticket_price * tickets` (`decimal(20, 2)`), creates a `confirmed` booking, and deducts seats atomically.
 
 Success response (`201 Created`):
 

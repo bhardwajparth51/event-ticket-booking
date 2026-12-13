@@ -41,11 +41,16 @@ module Api
         event_id: booking.event_id,
         event_name: booking.event.name,
         tickets: booking.tickets,
-        ticket_price: format("%.2f", booking.ticket_price),
-        total_price: format("%.2f", booking.total_price),
+        ticket_price: format_decimal(booking.ticket_price),
+        total_price: format_decimal(booking.total_price),
         booked_at: booking.booked_at.utc.iso8601,
         status: booking.status
       }
+    end
+
+    def format_decimal(amount)
+      whole, fraction = amount.to_d.round(2).to_s("F").split(".", 2)
+      "#{whole}.#{fraction.ljust(2, '0')}"
     end
 
     def booking_history_response(booking)
