@@ -10,7 +10,6 @@ module Api
     MAX_SEARCH_TERM_LENGTH = 255
 
     before_action :require_admin!, only: %i[create update destroy add_seats]
-    before_action :set_event, only: :update
 
     def index
       events = Event.upcoming.map { |event| event_response(event) }
@@ -45,14 +44,29 @@ module Api
       type_errors = event_input_errors
       return render json: { errors: type_errors }, status: :unprocessable_content if type_errors.any?
 
-      if @event.update(event_params)
-        render json: { event: event_response(@event) }, status: :ok
-      else
-        render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+      event = nil
+      updated = false
+
+      Event.transaction do
+        event = Event.lock.find(params[:id])
+        if event.update(event_params)
+          updated = true
+        else
+          raise ActiveRecord::Rollback
+        end
       end
+
+      if updated
+        render json: { event: event_response(event) }, status: :ok
+      else
+        render json: { errors: event.errors.full_messages }, status: :unprocessable_content
+      end
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: "Event not found" }, status: :not_found
     rescue ActiveRecord::RecordNotUnique
-      @event.errors.add(:event_code, :taken)
-      render json: { errors: @event.errors.full_messages }, status: :unprocessable_content
+      event&.errors&.add(:event_code, :taken)
+      render json: { errors: event ? event.errors.full_messages : [ "Event code has already been taken" ] },
+             status: :unprocessable_content
     end
 
     def add_seats
@@ -111,12 +125,6 @@ module Api
     end
 
     private
-
-    def set_event
-      @event = Event.find(params[:id])
-    rescue ActiveRecord::RecordNotFound
-      render json: { error: "Event not found" }, status: :not_found
-    end
 
     def event_params
       params.permit(*EVENT_FIELDS)
