@@ -3,8 +3,8 @@ FactoryBot.define do
     user
     event
     tickets { 2 }
-    ticket_price { event.ticket_price }
-    total_price { ticket_price * tickets }
+    ticket_price { event&.ticket_price || BigDecimal("1500.00") }
+    total_price { (ticket_price || BigDecimal("1500.00")) * (tickets || 1) }
     booked_at { Time.current }
     status { "confirmed" }
   end

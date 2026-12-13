@@ -2,6 +2,8 @@ class Event < ApplicationRecord
   MAX_SEATS = 2_147_483_647
   MAX_TICKET_PRICE = BigDecimal("99999999.99")
 
+  has_many :bookings, dependent: :restrict_with_error
+
   normalizes :event_code, with: ->(code) { code.strip.upcase }
   normalizes :name, :venue, :category, with: ->(value) { value.strip }
 

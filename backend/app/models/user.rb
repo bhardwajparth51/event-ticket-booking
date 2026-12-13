@@ -3,6 +3,8 @@ class User < ApplicationRecord
 
   has_secure_password
 
+  has_many :bookings, dependent: :restrict_with_error
+
   enum :role, { user: "user", admin: "admin" }, default: :user, validate: true
 
   normalizes :email, with: ->(email) { email.strip.downcase }
