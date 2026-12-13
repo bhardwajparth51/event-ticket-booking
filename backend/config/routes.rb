@@ -12,6 +12,7 @@ Rails.application.routes.draw do
     resources :events, only: %i[index create update destroy] do
       get "search", on: :collection
       post "add-seats", on: :member, to: "events#add_seats"
+      post "book", on: :member, to: "bookings#create"
     end
 
     namespace :v1 do
