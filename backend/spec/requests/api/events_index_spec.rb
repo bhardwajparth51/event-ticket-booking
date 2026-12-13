@@ -69,4 +69,21 @@ RSpec.describe "GET /api/events", type: :request do
       expect(response.parsed_body).to eq("events" => [])
     end
   end
+
+  it "serializes decimal ticket_price values with exact two-decimal BigDecimal formatting without float conversion" do
+    freeze_time do
+      create(:event, event_code: "PENNY1", date_time: 1.hour.from_now, ticket_price: BigDecimal("0.01"))
+      create(:event, event_code: "TENS1", date_time: 2.hours.from_now, ticket_price: BigDecimal("10.10"))
+      create(:event, event_code: "MAXP1", date_time: 3.hours.from_now, ticket_price: BigDecimal("99999999.99"))
+
+      expect_any_instance_of(Api::EventsController).not_to receive(:format)
+
+      get "/api/events"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("events").pluck("ticket_price")).to eq(
+        [ "0.01", "10.10", "99999999.99" ]
+      )
+    end
+  end
 end
