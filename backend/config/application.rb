@@ -1,4 +1,5 @@
 require_relative "boot"
+require_relative "../app/middleware/malformed_request_handler"
 
 require "rails"
 # Pick the frameworks you want:
@@ -40,5 +41,7 @@ module Backend
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+
+    config.middleware.insert_after ActionDispatch::DebugExceptions, MalformedRequestHandler
   end
 end
