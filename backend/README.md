@@ -183,6 +183,49 @@ Returns `200 OK` with upcoming events (`date_time > Time.current`) ordered ascen
 }
 ```
 
+### Search Upcoming Events (Public)
+
+```http
+GET /api/events/search?name=music&venue=gurugram&category=concert&start_date=2027-01-01&end_date=2027-06-30&min_price=100&max_price=1500
+```
+
+Publicly accessible (no JWT required). Uses `Event.upcoming` (`date_time > Time.current`, ordered ascending by `date_time` then `id`) and combines all supplied query parameters with logical `AND` (blank/whitespace values are ignored):
+
+- `name` (`string`, max `255` chars): trimmed, case-insensitive literal substring match (`ILIKE` with escaped `%`/`_`).
+- `venue` (`string`, max `255` chars): trimmed, case-insensitive literal substring match (`ILIKE` with escaped `%`/`_`).
+- `category` (`string`, max `255` chars): trimmed, case-insensitive exact match.
+- `start_date` / `end_date` (`YYYY-MM-DD` string): inclusive calendar-day bounds in `Time.zone` (`date_time >= start_date.beginning_of_day` and `date_time < (end_date + 1.day).beginning_of_day`).
+- `min_price` / `max_price` (decimal up to `2` decimal places, `0.00`..`99999999.99`): inclusive `ticket_price` bounds.
+
+Success response (`200 OK`, or `{ "events": [] }` when no upcoming events match):
+
+```json
+{
+  "events": [
+    {
+      "id": 1,
+      "event_code": "MUSIC2027",
+      "name": "Summer Music Festival",
+      "venue": "Gurugram",
+      "category": "Concert",
+      "date_time": "2027-05-15T18:00:00Z",
+      "ticket_price": "1200.00",
+      "seats_available": 200
+    }
+  ]
+}
+```
+
+Invalid parameter types, malformed dates/prices, negative prices, values exceeding `99999999.99`, or reversed ranges return `422 Unprocessable Content`:
+
+```json
+{
+  "errors": [
+    "Start date must be on or before end date"
+  ]
+}
+```
+
 ### Create Event (Admin Only)
 
 ```http
