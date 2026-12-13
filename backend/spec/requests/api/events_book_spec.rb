@@ -146,3 +146,60 @@ RSpec.describe "POST /api/events/:id/book", type: :request do
     end
   end
 end
+
+RSpec.describe "POST /api/events/:id/book concurrency", type: :request do
+  self.use_transactional_tests = false
+
+  let!(:first_user) { create(:user) }
+  let!(:second_user) { create(:user) }
+  let!(:concurrent_event) { create(:event, seats_available: 1) }
+
+  after do
+    Booking.where(event_id: concurrent_event.id).delete_all
+    Event.where(id: concurrent_event.id).delete_all
+    User.where(id: [ first_user.id, second_user.id ]).delete_all
+  end
+
+  it "allows only one concurrent booking for the final remaining seat" do
+    mutex = Mutex.new
+    barrier = ConditionVariable.new
+    ready = 0
+
+    threads = [ first_user, second_user ].map do |buyer|
+      Thread.new do
+        headers = {
+          "Authorization" => "Bearer #{JsonWebToken.encode(buyer)}",
+          "Content-Type" => "application/json"
+        }
+
+        mutex.synchronize do
+          ready += 1
+          if ready < 2
+            barrier.wait(mutex)
+          else
+            barrier.broadcast
+          end
+        end
+
+        session = ActionDispatch::Integration::Session.new(Rails.application)
+        session.post(
+          "/api/events/#{concurrent_event.id}/book",
+          params: { tickets: 1 }.to_json,
+          headers: headers
+        )
+        [ session.response.status, JSON.parse(session.response.body) ]
+      ensure
+        ActiveRecord::Base.connection_handler.clear_active_connections!
+      end
+    end
+
+    results = threads.map(&:value)
+    statuses = results.map(&:first).sort
+    failed_bodies = results.select { |status, _| status == 422 }.map(&:last)
+
+    expect(statuses).to eq([ 201, 422 ])
+    expect(failed_bodies).to eq([ { "errors" => [ "Not enough seats available" ] } ])
+    expect(Booking.where(event_id: concurrent_event.id).count).to eq(1)
+    expect(concurrent_event.reload.seats_available).to eq(0)
+  end
+end
