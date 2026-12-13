@@ -149,3 +149,144 @@ RSpec.describe "PUT /api/events/:id", type: :request do
     end
   end
 end
+
+RSpec.describe "PUT /api/events/:id concurrency", type: :request do
+  self.use_transactional_tests = false
+
+  let!(:admin) { create(:user, role: "admin") }
+  let!(:buyer) { create(:user, role: "user") }
+  let!(:concurrent_event) { create(:event, venue: "Original Venue", seats_available: 10) }
+  let(:admin_headers) do
+    {
+      "Authorization" => "Bearer #{JsonWebToken.encode(admin)}",
+      "Content-Type" => "application/json"
+    }
+  end
+  let(:buyer_headers) do
+    {
+      "Authorization" => "Bearer #{JsonWebToken.encode(buyer)}",
+      "Content-Type" => "application/json"
+    }
+  end
+
+  after do
+    Booking.where(event_id: concurrent_event.id).delete_all
+    Event.where(id: concurrent_event.id).delete_all
+    User.where(id: [ admin.id, buyer.id ]).delete_all
+  end
+
+  def wait_for_locked_backend(db_name)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+    loop do
+      waiting_count = ActiveRecord::Base.connection.select_value(<<~SQL).to_i
+        SELECT COUNT(*)
+        FROM pg_stat_activity
+        WHERE datname = #{ActiveRecord::Base.connection.quote(db_name)}
+          AND pid <> pg_backend_pid()
+          AND state = 'active'
+          AND wait_event_type = 'Lock'
+      SQL
+      return if waiting_count.positive?
+      raise "Timed out waiting for PostgreSQL lock contention" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      Thread.pass
+    end
+  end
+
+  it "returns 404 when a concurrent delete removes the event before update acquires the lock" do
+    db_name = ActiveRecord::Base.connection.current_database
+    delete_locked = Queue.new
+    release_delete = Queue.new
+
+    allow_any_instance_of(Event).to receive(:destroy).and_wrap_original do |original_destroy|
+      destroyed = original_destroy.call
+      delete_locked.push(:locked)
+      release_delete.pop
+      destroyed
+    end
+
+    delete_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.delete(
+        "/api/events/#{concurrent_event.id}",
+        headers: { "Authorization" => admin_headers["Authorization"] }
+      )
+      session.response.status
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    expect(delete_locked.pop).to eq(:locked)
+
+    update_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.put(
+        "/api/events/#{concurrent_event.id}",
+        params: { name: "Updated After Delete" }.to_json,
+        headers: admin_headers
+      )
+      [ session.response.status, JSON.parse(session.response.body) ]
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    wait_for_locked_backend(db_name)
+    release_delete.push(:go)
+
+    expect(delete_thread.value).to eq(204)
+    update_status, update_body = update_thread.value
+    expect(update_status).to eq(404)
+    expect(update_body).to eq("error" => "Event not found")
+    expect(Event.exists?(concurrent_event.id)).to be(false)
+  end
+
+  it "coordinates with concurrent booking so updated response and persisted seats reflect committed mutations" do
+    db_name = ActiveRecord::Base.connection.current_database
+    book_locked = Queue.new
+    release_book = Queue.new
+
+    allow(Booking).to receive(:create!).and_wrap_original do |original_create, *args, **kwargs|
+      created = original_create.call(*args, **kwargs)
+      book_locked.push(:locked)
+      release_book.pop
+      created
+    end
+
+    book_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.post(
+        "/api/events/#{concurrent_event.id}/book",
+        params: { tickets: 3 }.to_json,
+        headers: buyer_headers
+      )
+      session.response.status
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    expect(book_locked.pop).to eq(:locked)
+
+    update_thread = Thread.new do
+      session = ActionDispatch::Integration::Session.new(Rails.application)
+      session.put(
+        "/api/events/#{concurrent_event.id}",
+        params: { venue: "Updated Venue" }.to_json,
+        headers: admin_headers
+      )
+      [ session.response.status, JSON.parse(session.response.body) ]
+    ensure
+      ActiveRecord::Base.connection_handler.clear_active_connections!
+    end
+
+    wait_for_locked_backend(db_name)
+    release_book.push(:go)
+
+    expect(book_thread.value).to eq(201)
+    update_status, update_body = update_thread.value
+    expect(update_status).to eq(200)
+    expect(update_body.dig("event", "venue")).to eq("Updated Venue")
+    expect(update_body.dig("event", "seats_available")).to eq(7)
+    expect(concurrent_event.reload.venue).to eq("Updated Venue")
+    expect(concurrent_event.seats_available).to eq(7)
+  end
+end
